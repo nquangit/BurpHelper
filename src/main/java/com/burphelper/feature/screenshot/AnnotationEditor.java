@@ -1,6 +1,28 @@
 package com.burphelper.feature.screenshot;
 
-import burp.api.montoya.MontoyaApi;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.Toolkit;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
@@ -28,29 +50,8 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
-import java.awt.BasicStroke;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Cursor;
-import java.awt.Dimension;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.Point;
-import java.awt.RenderingHints;
-import java.awt.Shape;
-import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
-import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.awt.geom.Line2D;
-import java.awt.geom.Rectangle2D;
-import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
+
+import burp.api.montoya.MontoyaApi;
 
 public class AnnotationEditor {
     private final MontoyaApi api;
@@ -423,10 +424,7 @@ public class AnnotationEditor {
                     + originalImage.getWidth() + "x" + originalImage.getHeight());
 
             if (ClipboardUtils.copyImageToClipboard(finalImage)) {
-                JOptionPane.showMessageDialog(editor,
-                        "Image copied to clipboard!",
-                        "Copied",
-                        JOptionPane.INFORMATION_MESSAGE);
+                editor.dispose();
             } else {
                 api.logging().logToError("[Copy Action] Failed to copy image to clipboard");
                 JOptionPane.showMessageDialog(editor,
@@ -483,10 +481,7 @@ public class AnnotationEditor {
 
                 boolean success = ImageIO.write(finalImage, "png", f);
                 if (success) {
-                    JOptionPane.showMessageDialog(editor,
-                            "Saved to:\n" + f.getAbsolutePath(),
-                            "Saved",
-                            JOptionPane.INFORMATION_MESSAGE);
+                    editor.dispose();
                 } else {
                     api.logging().logToError("[Save Action] ImageIO.write returned false.");
                     JOptionPane.showMessageDialog(editor,

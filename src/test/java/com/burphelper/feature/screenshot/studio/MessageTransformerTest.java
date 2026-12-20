@@ -144,7 +144,7 @@ public class MessageTransformerTest extends TestCase {
         }
     }
 
-    public void testOmitRemovesExactlyThePastedTextAndDropsLinesLeftEmpty() {
+    public void testOmitLeavesAMarkerWhereTextOrWholeLinesWereCut() {
         Profile profile = Profile.defaults();
         profile.omitTerms.add("; csrftoken=abc");
         profile.omitTerms.add("X-Trace-Id: 1");
@@ -154,8 +154,26 @@ public class MessageTransformerTest extends TestCase {
 
         MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.REQUEST, List.of());
 
-        assertEquals("GET / HTTP/1.1\r\nCookie: s=1\r\n\r\nok\r\nend", result.text());
+        assertEquals("GET /[...] HTTP/1.1\r\nCookie: s=1[...]\r\n... [1 line omitted] ...\r\n\r\nok\r\n"
+                + "... [1 line omitted] ...\r\nend", result.text());
         assertEquals(4, result.omittedTerms());
+    }
+
+    public void testOmitInJsonBodyCollapsesWholeLinesAndMarksInlineCuts() {
+        Profile profile = Profile.defaults();
+        profile.omitTerms.add("  \"token\": \"abc\",");
+        profile.omitTerms.add("  \"debug\": true,");
+        profile.omitTerms.add("\"secret\":\"s\",");
+        profile.maskTerms.add("...");
+        String message = "HTTP/1.1 200 OK\n\n{\n  \"id\": 1,\n  \"token\": \"abc\",\n  \"debug\": true,\n  \"ok\": 1\n}\n"
+                + "{\"a\":1,\"secret\":\"s\",\"b\":2}";
+
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.RESPONSE, List.of());
+
+        // The mask term "..." must not hit the "[...]" marker.
+        assertEquals("HTTP/1.1 200 OK\n\n{\n  \"id\": 1,\n... [2 lines omitted] ...\n  \"ok\": 1\n}\n"
+                + "{\"a\":1,[...]\"b\":2}", result.text());
+        assertEquals(3, result.omittedTerms());
     }
 
     public void testMaskTermsReplaceEveryLiteralOccurrenceLongestFirst() {

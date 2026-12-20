@@ -164,7 +164,7 @@ public class StudioDialog {
 
     private JPanel buildQuickTab() {
         JPanel tab = column();
-        tab.add(heading("Omit text", "Paste exactly what to remove; every occurrence is cut out. Each line is matched on its own, and a line left empty disappears."));
+        tab.add(heading("Omit text", "Paste exactly what to remove; every occurrence is cut and marked [...]. Each line is matched on its own; lines left empty become one '... [N lines omitted] ...' line."));
         tab.add(areaScroll(omitTerms));
         tab.add(Box.createVerticalStrut(GAP * 2));
         tab.add(heading("Mask text", "Paste exactly what to hide; every occurrence is replaced with the mask text. Each line is matched on its own."));

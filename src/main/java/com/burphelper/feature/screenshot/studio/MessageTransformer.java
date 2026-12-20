@@ -11,6 +11,9 @@ import java.util.regex.PatternSyntaxException;
 
 public final class MessageTransformer {
     private static final long REGEX_BUDGET_NANOS = 500_000_000L;
+    // Placeholder while the line is processed, so later terms, rules and mask terms cannot match inside "[...]".
+    private static final String OMIT_MARK = "\u0000";
+    private static final String OMITTED = "[...]";
 
     private MessageTransformer() {
     }
@@ -54,19 +57,29 @@ public final class MessageTransformer {
                 continue;
             }
 
-            // Omit removes exactly the pasted text; a line left with nothing else disappears with its line break.
-            String value = line.content;
-            for (String term : omitTerms) {
-                int n = occurrences(value, term);
-                if (n > 0) {
-                    value = value.replace(term, "");
-                    omitted += n;
+            // Omit never cuts silently (that would fake the message): cut text leaves "[...]", and a run of
+            // lines left with nothing else becomes one "... [N lines omitted] ..." line.
+            Omission cut = omit(line, omitTerms);
+            if (cut.wholeLine) {
+                int run = 1;
+                Line last = line;
+                omitted += cut.count;
+                while (i + run < lines.size() && !inRanges(lines.get(i + run).number, removedLineRanges)) {
+                    Omission next = omit(lines.get(i + run), omitTerms);
+                    if (!next.wholeLine) {
+                        break;
+                    }
+                    omitted += next.count;
+                    last = lines.get(i + run);
+                    run++;
                 }
-            }
-            if (line.number > 1 && value.isBlank() && !line.content.isBlank()) {
-                i++;
+                output.add(new OutputLine("... [" + run + (run == 1 ? " line" : " lines") + " omitted] ...",
+                        last.ending, last.number > separator));
+                i += run;
                 continue;
             }
+            omitted += cut.count;
+            String value = cut.text;
             String headerName = header ? headerName(value) : null;
             for (int ruleIndex = 0; ruleIndex < profile.rules.size(); ruleIndex++) {
                 Rule rule = profile.rules.get(ruleIndex);
@@ -96,7 +109,7 @@ public final class MessageTransformer {
                     masked += n;
                 }
             }
-            output.add(new OutputLine(value, line.ending, line.number > separator));
+            output.add(new OutputLine(value.replace(OMIT_MARK, OMITTED), line.ending, line.number > separator));
             i++;
         }
 
@@ -287,6 +300,20 @@ public final class MessageTransformer {
         return result;
     }
 
+    private static Omission omit(Line line, List<String> terms) {
+        String value = line.content;
+        int count = 0;
+        for (String term : terms) {
+            int n = occurrences(value, term);
+            if (n > 0) {
+                value = value.replace(term, OMIT_MARK);
+                count += n;
+            }
+        }
+        boolean wholeLine = count > 0 && line.number > 1 && value.replace(OMIT_MARK, "").isBlank();
+        return new Omission(value, count, wholeLine);
+    }
+
     private static int occurrences(String text, String term) {
         int n = 0;
         for (int at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + term.length())) {
@@ -373,6 +400,9 @@ public final class MessageTransformer {
     }
 
     private record Replacement(String text, int count) {
+    }
+
+    private record Omission(String text, int count, boolean wholeLine) {
     }
 
     private static final class RegexState {

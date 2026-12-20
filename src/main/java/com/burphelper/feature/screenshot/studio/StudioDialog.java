@@ -388,6 +388,9 @@ public class StudioDialog {
                 return;
             }
             new AnnotationEditor(api, screenshots.addTargetBar(image, target)).launch();
+            // Done with the Studio once the image is in the annotation editor; on failure it stays open.
+            refresh.stop();
+            dialog.dispose();
         });
     }
 

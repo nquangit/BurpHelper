@@ -16,6 +16,7 @@ wsl -d kali-linux -e bash -lc 'cd /mnt/d/Me/PEN/Web/BurpsuiteHelp/Extensions/dev
 
 `kali-linux` has JDK 21 and Maven 3.9. `build.ps1` (hardcoded Windows JDK + NetBeans Maven, runs `clean install`) is the owner's legacy script; leave it in place but do not use it.
 
+- CI: `.github/workflows/ci.yml` builds and tests on push to `main` and on PRs. Release: pushing a tag `v*` runs `.github/workflows/release.yml`, which sets the Maven version from the tag (`versions:set`), builds, tests and publishes a GitHub release with the JAR. The `pom.xml` version only matters for local builds.
 - Output to load into Burp (Extensions → Add → Java): `target/BurpHelper-<version>-jar-with-dependencies.jar` (built by `maven-assembly-plugin`). The version comes from `pom.xml`.
 - Single test (in WSL): `mvn -Dtest=MessageTransformerTest test`. Tests are JUnit 3 and cover only pure logic: Montoya factories (`ByteArray.byteArray`, `HttpRequest.httpRequest`, …) need a running Burp, so keep testable logic on plain `String`s. UI behaviour is verified by loading the JAR in Burp.
 - The `mainClass` in the assembly manifest (`com.burphelper.MainClass`) does not exist and is unused — Burp loads the extension through `BurpExtension`, not a main class.

@@ -32,7 +32,7 @@ Context menu **Screenshot**:
     *   **Lines**: remove lines by original raw line number (e.g. `5-9, 12`), collapsed into `... [N lines hidden] ...`; **Max body lines** cuts long bodies.
     *   **Rules** (masks use the text in **Replace masked text with**, ASCII, default `[REDACTED]`). Built-in rules: Authorization, Proxy-Authorization, Cookie, Set-Cookie headers; Bearer token, JWT, password, API key/token and session ID fields. Add your own regex rules (with capture group and request/response scope). Each enabled rule shows its match count.
     *   **Every rule and option is off by default.** Settings are remembered per user (across projects), except the typed text and line ranges; **Reset all** turns everything off and clears the boxes.
-    *   **Capture** captures the edited copy like **Annotate Full Req/Res** (text panes only), adds one `Target: https://host[:port]` line at the top right (like Repeater) and opens the annotation editor.
+    *   **Capture** captures the edited copy like **Annotate Full Req/Res** (text panes only), adds one `Target: https://host[:port]` line at the top right (like Repeater) and opens the annotation editor; the Studio window then closes (it stays open if the capture fails).
 
 All of them open the annotation editor: **Rect (R)**, **Line (L)**, **Highlight (H)**, **Colour (X)**, **Undo (Ctrl+Z)**, **Border** (black frame around the whole image, 1–10 px; off by default, the last used on/off and size are remembered), then **Copy (Ctrl+C)** to clipboard or **Save (Ctrl+S)** as PNG. The editor closes after Copy/Save. The caret, selection and current-line shade are left out of every capture. Full Req/Res and Studio captures follow the content, not the pane on screen: each side is as wide as its longest line and as tall as its text, and a line longer than 120 characters wraps there (or at the pane width, if wider) when line wrapping is on.
 
@@ -68,15 +68,25 @@ Hotkeys work inside HTTP message editors.
 *   Maven 3.x
 
 ### Building
-```powershell
-.\build.ps1
+```bash
+mvn -B -ntp package
 ```
-`build.ps1` sets `JAVA_HOME` to `C:\Program Files\Java\jdk-21` and runs `mvn clean install` with the NetBeans-bundled Maven; edit those paths for your machine, or run `mvn clean package` with Maven on `PATH`.
+The maintainer builds in WSL (`wsl -d kali-linux -e bash -lc 'cd <repo> && mvn -B -ntp package'`). `build.ps1` is a legacy Windows script (hardcoded JDK and NetBeans Maven paths).
+
+### Download
+Every release on the GitHub **Releases** page carries the ready-to-load `BurpHelper-<version>-jar-with-dependencies.jar`.
+
+### CI and releases
+*   **CI** (`.github/workflows/ci.yml`): every push to `main` and every pull request builds and runs the tests with JDK 21; the JAR is kept as a workflow artifact.
+*   **Release** (`.github/workflows/release.yml`): pushing a tag `v<version>` builds with that version (the tag overrides `pom.xml`), runs the tests and publishes a GitHub release with the JAR and generated notes:
+    ```bash
+    git tag v1.3 && git push origin v1.3
+    ```
 
 ### Loading into Burp Suite
 1.  **Extensions** → **Installed** → **Add**.
 2.  Extension type: **Java**.
-3.  Select `target/BurpHelper-<version>-jar-with-dependencies.jar` (version from `pom.xml`, currently `1.1`).
+3.  Select `target/BurpHelper-<version>-jar-with-dependencies.jar` (version from `pom.xml` for local builds, from the tag for releases).
 
 ---
 

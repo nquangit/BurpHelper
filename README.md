@@ -23,7 +23,7 @@ Everything lives under `com.burphelper`:
 ### 1. Screenshot & Annotation
 Context menu **Screenshot**:
 *   **Annotate Component (Normal)** – `Ctrl+Shift+S`: the request and response editors as Burp shows them (tabs, text, search bar), tall enough to show all the text, with the `Target:` line at the top right. Burp 2026.12 already uses `Ctrl+Shift+S`, so use the menu there.
-*   **Annotate Full Req/Res (Full)** – `Ctrl+Shift+Space`: only the request and response text side by side, with the `Target:` line at the top right.
+*   **Annotate Full Req/Res (Full)** – `Ctrl+Shift+Space`: the same image as Annotate Component cut down to the text panes (line numbers and text, no tabs or search bar), request and response side by side, with the `Target:` line at the top right.
 *   Both rebuild the message in fresh Burp editors inside a hidden, screen-wide window and capture those, so the image does not depend on how wide or tall the panes are on screen. They open in the editor's default view (Pretty).
 
 *   **Studio (hide/mask, then capture)…**: works on a *copy* of the selected request/response (the original is never changed) and previews it in Burp's own editors, so the image looks exactly like Burp. The window opens full screen; options sit in tabs on the left:
@@ -32,7 +32,7 @@ Context menu **Screenshot**:
     *   **Lines**: remove lines by original raw line number (e.g. `5-9, 12`), collapsed into `... [N lines hidden] ...`; **Max body lines** cuts long bodies.
     *   **Rules** (masks use the text in **Replace masked text with**, ASCII, default `[REDACTED]`). Built-in rules: Authorization, Proxy-Authorization, Cookie, Set-Cookie headers; Bearer token, JWT, password, API key/token and session ID fields. Add your own regex rules (with capture group and request/response scope). Each enabled rule shows its match count.
     *   **Every rule and option is off by default.** Settings are remembered per user (across projects), except the typed text and line ranges; **Reset all** turns everything off and clears the boxes.
-    *   **Capture** adds one `Target: https://host[:port]` line at the top right (like Repeater) and opens the annotation editor.
+    *   **Capture** captures the edited copy like **Annotate Full Req/Res** (text panes only), adds one `Target: https://host[:port]` line at the top right (like Repeater) and opens the annotation editor.
 
 All of them open the annotation editor: **Rect (R)**, **Line (L)**, **Highlight (H)**, **Colour (X)**, **Undo (Ctrl+Z)**, **Border** (black frame around the whole image, 1–10 px; off by default, the last used on/off and size are remembered), then **Copy (Ctrl+C)** to clipboard or **Save (Ctrl+S)** as PNG. The editor closes after Copy/Save. The caret, selection and current-line shade are left out of every capture. Full Req/Res and Studio captures follow the content, not the pane on screen: each side is as wide as its longest line and as tall as its text, and a line longer than 120 characters wraps there (or at the pane width, if wider) when line wrapping is on.
 

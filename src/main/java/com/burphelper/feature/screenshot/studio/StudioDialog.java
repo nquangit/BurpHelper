@@ -11,8 +11,7 @@ import burp.api.montoya.ui.editor.HttpRequestEditor;
 import burp.api.montoya.ui.editor.HttpResponseEditor;
 import com.burphelper.config.ExtensionConfig;
 import com.burphelper.feature.screenshot.AnnotationEditor;
-import com.burphelper.feature.screenshot.ComponentFinder;
-import com.burphelper.feature.screenshot.Constants;
+import com.burphelper.feature.screenshot.RebuiltCapture;
 import com.burphelper.feature.screenshot.ScreenshotUtils;
 
 import javax.swing.*;
@@ -377,30 +376,19 @@ public class StudioDialog {
         SwingUtilities.invokeLater(this::captureNow);
     }
 
+    /** Captures the edited copy the same way as Full Req/Res: rebuilt editors in a hidden screen-wide window. */
     private void captureNow() {
-        BufferedImage req = captureEditor(requestEditor.uiComponent());
-        BufferedImage image = req;
-        if (responseText != null) {
-            BufferedImage res = captureEditor(responseEditor.uiComponent());
-            image = req == null || res == null ? null : ScreenshotUtils.combineHorizontally(req, res);
-        }
-        if (image == null) {
-            JOptionPane.showMessageDialog(dialog, "Capture failed, see the extension's Errors tab.", "Screenshot Studio",
-                    JOptionPane.ERROR_MESSAGE);
-            return;
-        }
+        HttpRequestResponse edited = HttpRequestResponse.httpRequestResponse(requestEditor.getRequest(),
+                responseText == null ? null : responseEditor.getResponse());
         String target = MessageTransformer.transformTarget(targetOf(service), profile);
-        new AnnotationEditor(api, screenshots.addTargetBar(image, target)).launch();
-    }
-
-    private BufferedImage captureEditor(Component editor) {
-        Component area = ComponentFinder.findByNameRecursively(editor, Constants.SYNTAX_TEXT_AREA);
-        if (area == null) {
-            // Burp internals may change between versions; the whole editor is the fallback.
-            api.logging().logToError("Screenshot Studio: '" + Constants.SYNTAX_TEXT_AREA + "' not found, capturing the whole editor.");
-            area = editor;
-        }
-        return screenshots.captureComponent(area);
+        new RebuiltCapture(api, screenshots).capture(edited, true, image -> {
+            if (image == null) {
+                JOptionPane.showMessageDialog(dialog, "Capture failed, see the extension's Errors tab.", "Screenshot Studio",
+                        JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            new AnnotationEditor(api, screenshots.addTargetBar(image, target)).launch();
+        });
     }
 
     public static String targetOf(HttpService s) {

@@ -17,7 +17,7 @@ import java.util.function.Consumer;
  * Captures a request/response from fresh read-only Burp editors laid out in a hidden, screen-wide
  * window, so the image does not depend on how wide or tall the panes happen to be on screen.
  */
-final class RebuiltCapture {
+public final class RebuiltCapture {
     /** Height limit for the hidden window, so a huge message cannot freeze Burp. */
     private static final int MAX_HEIGHT = 12_000;
     private static final int MIN_HEIGHT = 200;
@@ -26,16 +26,17 @@ final class RebuiltCapture {
     private final MontoyaApi api;
     private final ScreenshotUtils screenshots;
 
-    RebuiltCapture(MontoyaApi api, ScreenshotUtils screenshots) {
+    public RebuiltCapture(MontoyaApi api, ScreenshotUtils screenshots) {
         this.api = api;
         this.screenshots = screenshots;
     }
 
     /**
-     * @param textOnly true: only the message text of each side, side by side (Full);
+     * @param textOnly true: the same image as for false, cut down to each side's text area (line
+     *                 numbers and text, no tabs or search bar), side by side (Full, Studio);
      *                 false: the editors with their tabs and search bar, as Burp shows them (Component).
      */
-    void capture(HttpRequestResponse rr, boolean textOnly, Consumer<BufferedImage> done) {
+    public void capture(HttpRequestResponse rr, boolean textOnly, Consumer<BufferedImage> done) {
         HttpRequestEditor reqEditor = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         reqEditor.setRequest(rr.request());
         List<Component> editors = new ArrayList<>();
@@ -78,7 +79,8 @@ final class RebuiltCapture {
         // Burp fills and lays out its editors on the event queue; capture once that work has run.
         Timer settle = new Timer(SETTLE_MS, e -> {
             try {
-                done.accept(textOnly ? captureText(editors) : captureEditors(window, splitPane, shot, editors, screen));
+                BufferedImage image = captureEditors(window, splitPane, shot, editors, screen);
+                done.accept(textOnly ? cropToText(image, shot, editors) : image);
             } catch (RuntimeException ex) {
                 api.logging().logToError("Screenshot: capture from rebuilt editors failed: " + ex, ex);
                 done.accept(null);
@@ -90,13 +92,19 @@ final class RebuiltCapture {
         settle.start();
     }
 
-    private BufferedImage captureText(List<Component> editors) {
+    /** Cuts each editor's scroll pane (line numbers + text) out of the full editors image. */
+    private BufferedImage cropToText(BufferedImage image, Component content, List<Component> editors) {
         BufferedImage combined = null;
         for (Component editor : editors) {
-            BufferedImage side = screenshots.captureComponent(textArea(editor));
-            if (side == null) {
-                return null;
+            Component area = textArea(editor);
+            Component pane = SwingUtilities.getAncestorOfClass(JScrollPane.class, area);
+            Component box = pane != null ? pane : area;
+            Rectangle r = SwingUtilities.convertRectangle(box.getParent(), box.getBounds(), content)
+                    .intersection(new Rectangle(image.getWidth(), image.getHeight()));
+            if (r.isEmpty()) {
+                return image;
             }
+            BufferedImage side = image.getSubimage(r.x, r.y, r.width, r.height);
             combined = combined == null ? side : ScreenshotUtils.combineHorizontally(combined, side);
         }
         return combined;

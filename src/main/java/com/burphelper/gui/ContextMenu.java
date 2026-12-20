@@ -21,6 +21,7 @@ import burp.api.montoya.ui.hotkey.HotKeyEvent;
 import com.burphelper.feature.excelcopy.ExcelCopyMenuActionHandler;
 import com.burphelper.feature.screenshot.legacy.LegacyScreenshotMenuActionHandler;
 import com.burphelper.feature.screenshot.ScreenshotUtils;
+import com.burphelper.feature.screenshot.studio.StudioDialog;
 import com.burphelper.feature.request.ApplyCookieChangeActionMenuHandler;
 import com.burphelper.feature.request.AuthenticationCopyPasteActionMenuHandler;
 import com.burphelper.feature.request.GenerateMenuHandler;
@@ -52,10 +53,10 @@ public class ContextMenu implements ContextMenuItemsProvider {
         JMenu screenshotMenu = new JMenu("Screenshot");
 
         JMenuItem annotateComponent = new JMenuItem("Annotate Component (Normal) - Ctrl+Shift+S");
-        annotateComponent.addActionListener(e -> screenshotUtils.handleNormalScreenshot());
+        annotateComponent.addActionListener(e -> screenshotUtils.handleNormalScreenshot(event, event.messageEditorRequestResponse()));
 
         JMenuItem annotateFull = new JMenuItem("Annotate Full Req/Res (Full) - Ctrl+Shift+Space");
-        annotateFull.addActionListener(e -> screenshotUtils.handleFullScreenshot());
+        annotateFull.addActionListener(e -> screenshotUtils.handleFullScreenshot(event, event.messageEditorRequestResponse()));
 
         screenshotMenu.add(annotateComponent);
         screenshotMenu.add(annotateFull);
@@ -94,6 +95,12 @@ public class ContextMenu implements ContextMenuItemsProvider {
         HttpRequestResponse requestResponse = selectedRequestResponses.isEmpty()
                 ? null
                 : selectedRequestResponses.get(0);
+
+        if (requestResponse != null) {
+            JMenuItem studio = new JMenuItem("Studio (hide/mask, then capture)...");
+            studio.addActionListener(e -> new StudioDialog(api, requestResponse).open());
+            screenshotMenu.add(studio);
+        }
 
         // PCopy
         if (!selectedRequestResponses.isEmpty()) {
@@ -153,14 +160,14 @@ public class ContextMenu implements ContextMenuItemsProvider {
         api.userInterface().registerHotKeyHandler(HotKeyContext.HTTP_MESSAGE_EDITOR, "Ctrl+Shift+S", new HotKeyHandler() {
             @Override
             public void handle(HotKeyEvent evt) {
-                screenshotUtils.handleNormalScreenshot();
+                screenshotUtils.handleNormalScreenshot(evt, evt.messageEditorRequestResponse());
             }
         });
 
         api.userInterface().registerHotKeyHandler(HotKeyContext.HTTP_MESSAGE_EDITOR, "Ctrl+Shift+Space", new HotKeyHandler() {
             @Override
             public void handle(HotKeyEvent evt) {
-                screenshotUtils.handleFullScreenshot();
+                screenshotUtils.handleFullScreenshot(evt, evt.messageEditorRequestResponse());
             }
         });
 

@@ -1,69 +1,84 @@
 # BurpHelper Extension
 
-BurpHelper is a powerful, modular Burp Suite extension designed to streamline penetration testing workflows by offering utilities for screenshot capturing/annotation, copy-pasting to Excel (PCopy), integration with external API endpoints, advanced authentication token copying/pasting, and quick utilities like UUID generation.
-
-This codebase has been restructured from a legacy monolith into a clean, modular design.
+BurpHelper is a Burp Suite extension (Montoya API) that speeds up pentest workflows: annotated screenshots of request/response editors, copying requests to Excel (PCopy), copying/pasting authentication tokens between requests, applying `Set-Cookie` values to a request, and UUID generation.
 
 ---
 
 ## Architecture Overview
 
-The extension is organized into clear namespaces under `com.burphelper`:
+Everything lives under `com.burphelper`:
 
-*   **`com.burphelper.BurpHelper`**: The entry point implementing Montoya's `BurpExtension` interface.
-*   **`com.burphelper.config`**: Contains `ExtensionConfig` which acts as a centralized service wrapper around Montoya's persistent store, offering typed accessors.
-*   **`com.burphelper.gui`**: Contains the UI tab, panel configuration layout (`CopyAuthenticationPanel` and `CopyAuthenticationDesign`), and the main context menu registration (`ContextMenu`).
-*   **`com.burphelper.http`**: Implements custom HTTP handlers (e.g., `CustomHTTPHandler`).
-*   **`com.burphelper.feature`**: Modular sub-packages corresponding to core feature areas:
-    *   `excelcopy` (formerly PCopy): Copies structured request/response metadata to clipboard formatted for Excel.
-    *   `integration`: Sends selected HTTP request/response payloads to local or remote endpoints.
-    *   `request`: Handles authentication copy/paste actions and cookie changes.
-    *   `screenshot`: Handles capturing, annotating, and clipboard-copying screenshot ranges of HTTP requests/responses (with a legacy subsystem).
+*   **`BurpHelper`**: entry point implementing Montoya's `BurpExtension`. Registers the context menu, hotkeys and the **BurpHelper** suite tab.
+*   **`config.ExtensionConfig`**: typed accessors over Montoya persistence: project data for Copy Authentication, user preferences for screenshot settings.
+*   **`gui`**: `ContextMenu` (all context-menu items and hotkeys), `UserInterface` (suite tab), `CopyAuthenticationPanel` / `CopyAuthenticationDesign` (settings panel).
+*   **`feature`**:
+    *   `screenshot`: capture + annotation editor; `screenshot/studio` is Screenshot Studio (hide/mask on a copy, then capture); `screenshot/legacy` keeps the older screenshot flow (incl. original vs. edited request).
+    *   `excelcopy`: PCopy formatting for Excel.
+    *   `request`: authentication copy/paste, apply cookie change, generators.
 
 ---
 
 ## Features & Usage
 
 ### 1. Screenshot & Annotation
-*   **Normal / Component**: Capture and annotate a specific component in the Burp UI (`Ctrl+Shift+S`).
-*   **Full Req/Res**: Capture and annotate the full Request/Response editor pane (`Ctrl+Shift+Space`).
-*   *Legacy Screenshots*: Still available under the "Screenshot (Legacy)" context menu to handle original vs. edited requests (e.g., in the Proxy tab).
+Context menu **Screenshot**:
+*   **Annotate Component (Normal)** – `Ctrl+Shift+S`: the request and response editors as Burp shows them (tabs, text, search bar), tall enough to show all the text, with the `Target:` line at the top right. Burp 2026.12 already uses `Ctrl+Shift+S`, so use the menu there.
+*   **Annotate Full Req/Res (Full)** – `Ctrl+Shift+Space`: only the request and response text side by side, with the `Target:` line at the top right.
+*   Both rebuild the message in fresh Burp editors inside a hidden, screen-wide window and capture those, so the image does not depend on how wide or tall the panes are on screen. They open in the editor's default view (Pretty).
+
+*   **Studio (hide/mask, then capture)…**: works on a *copy* of the selected request/response (the original is never changed) and previews it in Burp's own editors, so the image looks exactly like Burp. The window opens full screen; options sit in tabs on the left:
+    *   **Quick**: paste exactly what to hide. **Omit text** cuts out every occurrence of the pasted text (a line left empty disappears); **Mask text** replaces every occurrence with the mask text (also in the Target line). A multi-line paste is matched line by line. Typed text is **not saved**, since it usually holds real tokens.
+    *   **Headers**: tick headers of this message, or "Noisy browser headers" (`Sec-Fetch-*`, `Sec-Ch-Ua*`, `Accept*`, `Priority`, `Upgrade-Insecure-Requests`, `Connection`).
+    *   **Lines**: remove lines by original raw line number (e.g. `5-9, 12`), collapsed into `... [N lines hidden] ...`; **Max body lines** cuts long bodies.
+    *   **Rules** (masks use the text in **Replace masked text with**, ASCII, default `[REDACTED]`). Built-in rules: Authorization, Proxy-Authorization, Cookie, Set-Cookie headers; Bearer token, JWT, password, API key/token and session ID fields. Add your own regex rules (with capture group and request/response scope). Each enabled rule shows its match count.
+    *   **Every rule and option is off by default.** Settings are remembered per user (across projects), except the typed text and line ranges; **Reset all** turns everything off and clears the boxes.
+    *   **Capture** adds one `Target: https://host[:port]` line at the top right (like Repeater) and opens the annotation editor.
+
+All of them open the annotation editor: **Rect (R)**, **Line (L)**, **Highlight (H)**, **Colour (X)**, **Undo (Ctrl+Z)**, **Border** (black frame around the whole image, 1–10 px; off by default, the last used on/off and size are remembered), then **Copy (Ctrl+C)** to clipboard or **Save (Ctrl+S)** as PNG. The editor closes after Copy/Save. The caret, selection and current-line shade are left out of every capture. Full Req/Res and Studio captures follow the content, not the pane on screen: each side is as wide as its longest line and as tall as its text, and a line longer than 120 characters wraps there (or at the pane width, if wider) when line wrapping is on.
+
+Context menu **Screenshot (Legacy)**: **Normal**, **Full**, and in the Proxy tool also **Full - Edited Request** / **Full - Original Request**.
 
 ### 2. PCopy (Excel Copy)
-*   Right-click one or more requests in the HTTP History or Message Editor.
-*   Select **PCopy has body** or **PCopy no body** to format the requests into clean Excel columns.
+*   Right-click one or more requests (HTTP history, other tables, or a message editor) → **PCopy** → **PCopy has body** / **PCopy no body**.
+*   Each request becomes one tab-separated row (path, request, response, request body, response body, …) ready to paste into Excel. Multiple selected requests produce multiple rows.
+*   Binary bodies are replaced with `[BINARY DATA]` (multipart structure is kept), cells are cut at Excel's size limit, and "no body" writes `REDACTED` in place of bodies.
 
-### 3. Integrate
-*   Select a request and choose **Integrate** -> **Send** (`Ctrl+Q`) to transmit the transaction details to external testing components or integration layers.
+### 3. Copy / Paste Authentication
+*   Configure in the **BurpHelper** suite tab → **Copy Authentication**:
+    *   **Cookie/Authorization header**: copy the `Cookie` and `Authorization` headers, plus any extra headers listed (comma-separated) in the custom header field.
+    *   **Body Authentication handle**: enable, choose body type and a dotted key path (e.g. `data.token`). Only `json` is currently implemented.
+    *   Click **Save**.
+*   **Copy Authentication** – `Ctrl+Shift+C`: copy the configured values from the selected request.
+*   **Paste Authentication** – `Ctrl+Shift+V`: replace those headers / JSON fields in the request in the current editor.
 
-### 4. Copy / Paste Authentication
-*   Configure which headers (e.g., `Authorization`, `Cookie`, or custom headers) and JSON body fields should be extracted via the **BurpHelper** Suite Tab.
-*   Copy authentication tokens using `Ctrl+Shift+C`.
-*   Paste them into any active request editor using `Ctrl+Shift+V`. It will automatically replace target headers or JSON body attributes as configured.
+### 4. Apply Cookie Change
+*   **Apply Cookie Change** – `Ctrl+Shift+X` (in a message editor): merges the response's `Set-Cookie` values into the request's `Cookie` header.
+
+### 5. Generate
+*   **Generate** → **Gen UUIDv4**: copies a random UUID v4 to the clipboard.
+
+Hotkeys work inside HTTP message editors.
 
 ---
 
 ## Build & Installation
 
 ### Prerequisites
-*   Java Development Kit (JDK) 21 or higher
+*   JDK 21 or higher
 *   Maven 3.x
 
-### Building the Extension
-The project includes a PowerShell script at the root (`build.ps1`) to compile and package the extension:
+### Building
 ```powershell
 .\build.ps1
 ```
-This script sets up `JAVA_HOME` and runs `mvn clean install` pointing to the NetBeans bundled maven executable to generate the final assembly JAR.
+`build.ps1` sets `JAVA_HOME` to `C:\Program Files\Java\jdk-21` and runs `mvn clean install` with the NetBeans-bundled Maven; edit those paths for your machine, or run `mvn clean package` with Maven on `PATH`.
 
 ### Loading into Burp Suite
-1.  Open Burp Suite.
-2.  Go to the **Extensions** tab -> **Installed**.
-3.  Click **Add**.
-4.  Set Extension type to **Java**.
-5.  Select the generated JAR file: `target/BurpHelper-1.0-SNAPSHOT-jar-with-dependencies.jar`.
+1.  **Extensions** → **Installed** → **Add**.
+2.  Extension type: **Java**.
+3.  Select `target/BurpHelper-<version>-jar-with-dependencies.jar` (version from `pom.xml`, currently `1.1`).
 
 ---
 
 ## License & Credits
-Copyright @nquangit v1.0 - Forked from @toancse
+Copyright @nquangit. Originally forked from ScreenShort by @toancse; now developed independently.

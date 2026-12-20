@@ -1,0 +1,189 @@
+package com.burphelper.feature.screenshot.studio;
+
+import junit.framework.TestCase;
+
+import java.util.List;
+
+public class MessageTransformerTest extends TestCase {
+    public void testHidesNamedAndNoisyHeadersWithoutTouchingFirstLine() {
+        Profile profile = Profile.defaults();
+        profile.hiddenRequestHeaders.add("x-secret");
+        profile.hideNoisyHeaders = true;
+        String message = "X-Secret: request-line\r\nX-Secret: value\r\nSec-Fetch-Site: same-origin\r\nAccept-Language: en\r\nHost: example.test\r\n\r\nbody";
+
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.REQUEST, List.of());
+
+        assertEquals("X-Secret: request-line\r\nHost: example.test\r\n\r\nbody", result.text());
+    }
+
+    public void testRemovedLinesAreMergedAndKeepLastRemovedLineEnding() {
+        String message = "one\r\ntwo\r\nthree\nfour\r\nfive";
+
+        MessageTransformer.Result result = MessageTransformer.transform(
+                message, Profile.defaults(), Side.REQUEST, List.of(new int[]{2, 3}, new int[]{4, 4}));
+
+        assertEquals("one\r\n... [3 lines hidden] ...\r\nfive", result.text());
+    }
+
+    public void testHeaderAndRegexRulesMaskInOrderAndCountMatches() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("host", Rule.Kind.HEADER, "Host", 0, Rule.Scope.REQUEST, true));
+        profile.rules.add(new Rule("digits", Rule.Kind.REGEX, "id=(\\d+)", 1, Rule.Scope.BOTH, true));
+        profile.rules.add(new Rule("off", Rule.Kind.REGEX, "body", 0, Rule.Scope.BOTH, false));
+        profile.maskText = "MASK";
+        String message = "GET /?id=12 HTTP/1.1\nHoSt: example.test\nX-Ids: id=34 id=56\n\nbody id=78";
+
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.REQUEST, List.of());
+
+        assertEquals("GET /?id=MASK HTTP/1.1\nHoSt: MASK\nX-Ids: id=MASK id=MASK\n\nbody id=MASK", result.text());
+        assertEquals(1, result.matchCounts()[0]);
+        assertEquals(4, result.matchCounts()[1]);
+        assertEquals(0, result.matchCounts()[2]);
+    }
+
+    public void testHeaderRuleNeverMasksFirstLine() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("host", Rule.Kind.HEADER, "Host", 0, Rule.Scope.BOTH, true));
+
+        MessageTransformer.Result result = MessageTransformer.transform(
+                "Host: request-line\r\nHost: example.test\r\n\r\n", profile, Side.REQUEST, List.of());
+
+        assertEquals("Host: request-line\r\nHost: [REDACTED]\r\n\r\n", result.text());
+        assertEquals(1, result.matchCounts()[0]);
+    }
+
+    public void testInvalidRegexIsReportedAndSkipped() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("broken", Rule.Kind.REGEX, "[", 0, Rule.Scope.BOTH, true));
+
+        MessageTransformer.Result result = MessageTransformer.transform("GET / HTTP/1.1\r\n\r\nbody", profile, Side.REQUEST, List.of());
+
+        assertEquals("GET / HTTP/1.1\r\n\r\nbody", result.text());
+        assertEquals(1, result.errors().size());
+        assertTrue(result.errors().get(0).startsWith("broken: "));
+    }
+
+    public void testCatastrophicRegexTimesOut() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("evil", Rule.Kind.REGEX, "(a+)+$", 0, Rule.Scope.BOTH, true));
+        String message = "GET / HTTP/1.1\n\n" + "a".repeat(50000) + "!";
+
+        long started = System.nanoTime();
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.REQUEST, List.of());
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
+
+        assertTrue("transform took " + elapsedMillis + " ms", elapsedMillis < 1500);
+        assertEquals(List.of("evil: timeout"), result.errors());
+    }
+
+    public void testBodyIsTruncatedAfterConfiguredNumberOfLines() {
+        Profile profile = Profile.defaults();
+        profile.maxBodyLines = 2;
+
+        MessageTransformer.Result result = MessageTransformer.transform(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\na\r\nb\nc\r\nd", profile, Side.RESPONSE, List.of());
+
+        assertEquals("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\na\r\nb\n... [2 more lines] ...", result.text());
+    }
+
+    public void testTransformTargetMasksHostAndRegexValues() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("host", Rule.Kind.HEADER, "Host", 0, Rule.Scope.REQUEST, true));
+        profile.rules.add(new Rule("digits", Rule.Kind.REGEX, "(8443)", 1, Rule.Scope.RESPONSE, true));
+        profile.maskText = "X";
+
+        assertEquals("https://X:X", MessageTransformer.transformTarget("https://example.test:8443", profile));
+    }
+
+    public void testParseRangesAndRejectsInvalidSyntax() {
+        List<int[]> ranges = MessageTransformer.parseRanges("3-5, 9");
+        assertEquals(2, ranges.size());
+        assertRange(ranges.get(0), 3, 5);
+        assertRange(ranges.get(1), 9, 9);
+        assertTrue(MessageTransformer.parseRanges("").isEmpty());
+
+        assertInvalidRange("5-3");
+        assertInvalidRange("0");
+        assertInvalidRange("1-");
+        assertInvalidRange("one");
+    }
+
+    public void testHeaderNamesAreOrderedAndCaseInsensitiveUnique() {
+        assertEquals(List.of("Host", "x-test"), MessageTransformer.headerNames(
+                "GET / HTTP/1.1\nHost: one\nx-test: two\nHOST: three\n\nHost: body"));
+    }
+
+    public void testMaskIsConvertedToAscii() {
+        Profile profile = Profile.defaults();
+        profile.rules.clear();
+        profile.rules.add(new Rule("host", Rule.Kind.HEADER, "Host", 0, Rule.Scope.BOTH, true));
+        profile.maskText = "Aé😀Z";
+
+        MessageTransformer.Result result = MessageTransformer.transform(
+                "GET / HTTP/1.1\r\nHost: example.test\r\n\r\n", profile, Side.REQUEST, List.of());
+
+        assertEquals("GET / HTTP/1.1\r\nHost: A***Z\r\n\r\n", result.text());
+    }
+
+    private static void assertRange(int[] actual, int start, int end) {
+        assertEquals(start, actual[0]);
+        assertEquals(end, actual[1]);
+    }
+
+    private static void assertInvalidRange(String value) {
+        try {
+            MessageTransformer.parseRanges(value);
+            fail("Expected invalid range: " + value);
+        } catch (IllegalArgumentException expected) {
+            // expected
+        }
+    }
+
+    public void testOmitRemovesExactlyThePastedTextAndDropsLinesLeftEmpty() {
+        Profile profile = Profile.defaults();
+        profile.omitTerms.add("; csrftoken=abc");
+        profile.omitTerms.add("X-Trace-Id: 1");
+        profile.omitTerms.add("debug=1");
+        profile.omitTerms.add("");
+        String message = "GET /debug=1 HTTP/1.1\r\nCookie: s=1; csrftoken=abc\r\nX-Trace-Id: 1\r\n\r\nok\r\ndebug=1\r\nend";
+
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.REQUEST, List.of());
+
+        assertEquals("GET / HTTP/1.1\r\nCookie: s=1\r\n\r\nok\r\nend", result.text());
+        assertEquals(4, result.omittedTerms());
+    }
+
+    public void testMaskTermsReplaceEveryLiteralOccurrenceLongestFirst() {
+        Profile profile = Profile.defaults();
+        profile.maskText = "***";
+        profile.maskTerms.add("abc");
+        profile.maskTerms.add("abc123");
+        String message = "GET /?t=abc123 HTTP/1.1\nX: abc abc\n\nabc123.*";
+
+        MessageTransformer.Result result = MessageTransformer.transform(message, profile, Side.RESPONSE, List.of());
+
+        assertEquals("GET /?t=*** HTTP/1.1\nX: *** ***\n\n***.*", result.text());
+        assertEquals(4, result.maskedTerms());
+    }
+
+    public void testMaskTermsApplyToTarget() {
+        Profile profile = Profile.defaults();
+        profile.maskTerms.add("internal.corp");
+        assertEquals("https://[REDACTED]:8443", MessageTransformer.transformTarget("https://internal.corp:8443", profile));
+    }
+
+    public void testFreeTextTermsAreNeverPersisted() {
+        Profile profile = Profile.defaults();
+        profile.maskTerms.add("secret-token");
+        profile.omitTerms.add("X-Trace");
+        String json = profile.toJson().toString();
+        assertFalse(json.contains("secret-token"));
+        assertFalse(json.contains("X-Trace"));
+        assertTrue(Profile.fromJson(json).maskTerms.isEmpty());
+    }
+}

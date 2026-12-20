@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -31,6 +32,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
+import javax.swing.JCheckBox;
 import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JColorChooser;
@@ -44,6 +46,8 @@ import javax.swing.JPanel;
 import javax.swing.JRootPane;
 import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
@@ -52,14 +56,18 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import burp.api.montoya.MontoyaApi;
+import com.burphelper.config.ExtensionConfig;
 
 public class AnnotationEditor {
     private final MontoyaApi api;
     private final BufferedImage originalImage;
     private final AnnotationState state;
+    private final ExtensionConfig config;
+    private final JPanel imageHolder = new JPanel(new BorderLayout());
 
     public AnnotationEditor(MontoyaApi api, BufferedImage image) {
         this.api = api;
+        this.config = new ExtensionConfig(api);
         this.originalImage = image;
         this.state = new AnnotationState();
     }
@@ -83,7 +91,12 @@ public class AnnotationEditor {
             editor.setContentPane(root);
 
             JLayeredPane stack = createLayeredPane();
-            JScrollPane scrollPane = createScrollPane(stack);
+            imageHolder.add(stack, BorderLayout.CENTER);
+            updateBorderPreview();
+            // FlowLayout keeps the holder at image size, so the preview border hugs the image.
+            JPanel imageWrapper = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            imageWrapper.add(imageHolder);
+            JScrollPane scrollPane = createScrollPane(imageWrapper);
             root.add(scrollPane, BorderLayout.CENTER);
 
             JPanel toolbar = createToolbar(editor);
@@ -123,7 +136,7 @@ public class AnnotationEditor {
         return stack;
     }
 
-    private JScrollPane createScrollPane(JLayeredPane stack) {
+    private JScrollPane createScrollPane(Component stack) {
         JScrollPane scrollPane = new JScrollPane(stack);
         scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
@@ -312,6 +325,29 @@ public class AnnotationEditor {
             }
         });
         addToolbarComponent(bar, undoBtn);
+
+        bar.add(Box.createRigidArea(new Dimension(0, 10)));
+        addToolbarComponent(bar, new JSeparator(SwingConstants.HORIZONTAL));
+        bar.add(Box.createRigidArea(new Dimension(0, 10)));
+
+        JCheckBox borderBox = new JCheckBox("Border", config.isScreenshotBorderEnabled());
+        JSpinner borderSize = new JSpinner(new SpinnerNumberModel(config.getScreenshotBorderSize(), 1, 10, 1));
+        borderSize.setToolTipText("Border thickness (px)");
+        borderSize.setEnabled(borderBox.isSelected());
+        borderBox.addActionListener(e -> {
+            config.setScreenshotBorderEnabled(borderBox.isSelected());
+            borderSize.setEnabled(borderBox.isSelected());
+            updateBorderPreview();
+        });
+        borderSize.addChangeListener(e -> {
+            config.setScreenshotBorderSize((Integer) borderSize.getValue());
+            updateBorderPreview();
+        });
+        addToolbarComponent(bar, borderBox);
+        JPanel sizeRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
+        sizeRow.add(borderSize);
+        sizeRow.add(new JLabel("px"));
+        addToolbarComponent(bar, sizeRow);
 
         bar.add(Box.createVerticalGlue());
         addToolbarComponent(bar, new JSeparator(SwingConstants.HORIZONTAL));
@@ -547,7 +583,29 @@ public class AnnotationEditor {
         } finally {
             g2.dispose();
         }
-        return out;
+        return config.isScreenshotBorderEnabled() ? withBorder(out, config.getScreenshotBorderSize()) : out;
+    }
+
+    /** Wraps the whole image in a black frame of the given thickness, outside the content. */
+    static BufferedImage withBorder(BufferedImage image, int size) {
+        BufferedImage framed = new BufferedImage(image.getWidth() + size * 2, image.getHeight() + size * 2, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = framed.createGraphics();
+        try {
+            g.setColor(Color.BLACK);
+            g.fillRect(0, 0, framed.getWidth(), framed.getHeight());
+            g.drawImage(image, size, size, null);
+        } finally {
+            g.dispose();
+        }
+        return framed;
+    }
+
+    private void updateBorderPreview() {
+        imageHolder.setBorder(config.isScreenshotBorderEnabled()
+                ? BorderFactory.createLineBorder(Color.BLACK, config.getScreenshotBorderSize())
+                : null);
+        imageHolder.revalidate();
+        imageHolder.repaint();
     }
 
     private Color applyAlpha(Color baseColor, int alpha) {

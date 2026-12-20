@@ -37,6 +37,16 @@ public class ComponentFinder {
         }
     }
 
+    /** The component itself or its nearest ancestor with this name. */
+    public static Component findAncestorNamed(Component component, String name) {
+        for (Component c = component; c != null; c = c.getParent()) {
+            if (Objects.equals(name, c.getName())) {
+                return c;
+            }
+        }
+        return null;
+    }
+
     public static Component getComponentByName(Component component, String name) {
         if (component == null) {
             return null;

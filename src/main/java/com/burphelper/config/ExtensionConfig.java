@@ -63,4 +63,35 @@ public class ExtensionConfig {
     public void setCustomHeaderAuthentication(String customHeader) {
         api.persistence().extensionData().setString(KEY_CUSTOM_HEADER_AUTHENTICATION, customHeader);
     }
+
+    // Screenshot settings are per user (preferences), so the last used values survive project changes.
+    public static final String PREF_BORDER_ENABLED = "burphelper.screenshot.border.enabled";
+    public static final String PREF_BORDER_SIZE = "burphelper.screenshot.border.size";
+    public static final String PREF_STUDIO_PROFILE = "burphelper.screenshot.studio.profile";
+
+    public boolean isScreenshotBorderEnabled() {
+        Boolean value = api.persistence().preferences().getBoolean(PREF_BORDER_ENABLED);
+        return value != null && value;
+    }
+
+    public void setScreenshotBorderEnabled(boolean enabled) {
+        api.persistence().preferences().setBoolean(PREF_BORDER_ENABLED, enabled);
+    }
+
+    public int getScreenshotBorderSize() {
+        Integer value = api.persistence().preferences().getInteger(PREF_BORDER_SIZE);
+        return value != null && value >= 1 && value <= 10 ? value : 1;
+    }
+
+    public void setScreenshotBorderSize(int size) {
+        api.persistence().preferences().setInteger(PREF_BORDER_SIZE, size);
+    }
+
+    public String getStudioProfileJson() {
+        return api.persistence().preferences().getString(PREF_STUDIO_PROFILE);
+    }
+
+    public void setStudioProfileJson(String json) {
+        api.persistence().preferences().setString(PREF_STUDIO_PROFILE, json);
+    }
 }

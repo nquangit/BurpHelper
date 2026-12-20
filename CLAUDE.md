@@ -8,14 +8,16 @@ BurpHelper is a Burp Suite extension (Java 21, Montoya API) for pentest workflow
 
 ## Build
 
+Build and test in WSL (owner's rule: keep Windows clean, do not run `build.ps1` or Windows Maven):
+
 ```powershell
-.\build.ps1
+wsl -d kali-linux -e bash -lc 'cd /mnt/d/Me/PEN/Web/BurpsuiteHelp/Extensions/dev/BurpHelper && mvn -B -ntp package'
 ```
 
-`build.ps1` hardcodes `JAVA_HOME=C:\Program Files\Java\jdk-21` and the NetBeans-bundled Maven (`D:\Downloads\Program\netbeans\java\maven\bin\mvn.cmd`), then runs `clean install`. With Maven on PATH, `mvn clean package` is equivalent.
+`kali-linux` has JDK 21 and Maven 3.9. `build.ps1` (hardcoded Windows JDK + NetBeans Maven, runs `clean install`) is the owner's legacy script; leave it in place but do not use it.
 
-- Output to load into Burp (Extensions → Add → Java): `target/BurpHelper-<version>-jar-with-dependencies.jar` (built by `maven-assembly-plugin`). The README's `1.0-SNAPSHOT` filename is stale; the version comes from `pom.xml`.
-- Single test: `mvn -Dtest=AppTest test`. The only test (`src/test/java/com/screenshot/AppTest.java`, JUnit 3) is a placeholder; real verification means loading the JAR in Burp.
+- Output to load into Burp (Extensions → Add → Java): `target/BurpHelper-<version>-jar-with-dependencies.jar` (built by `maven-assembly-plugin`). The version comes from `pom.xml`.
+- Single test (in WSL): `mvn -Dtest=MessageTransformerTest test`. Tests are JUnit 3 and cover only pure logic: Montoya factories (`ByteArray.byteArray`, `HttpRequest.httpRequest`, …) need a running Burp, so keep testable logic on plain `String`s. UI behaviour is verified by loading the JAR in Burp.
 - The `mainClass` in the assembly manifest (`com.burphelper.MainClass`) does not exist and is unused — Burp loads the extension through `BurpExtension`, not a main class.
 
 ## Architecture
@@ -23,11 +25,11 @@ BurpHelper is a Burp Suite extension (Java 21, Montoya API) for pentest workflow
 - Entry point: `com.burphelper.BurpHelper` (`BurpExtension.initialize`). It registers one `ContextMenu` (context-menu provider + global hotkeys) and one suite tab (`gui.UserInterface`).
 - `gui.ContextMenu` is the wiring hub: it instantiates every feature handler and is where menu items and `registerHotKeyHandler` hotkeys (`Ctrl+Shift+S/Space/C/V/X`) are added. A new feature normally means a handler class under `feature/<area>/` plus registration here.
 - `feature/` packages hold the logic, one per area: `screenshot` (current capture + `AnnotationEditor`; `legacy/` keeps the old original-vs-edited request screenshot flow), `excelcopy` (PCopy formatting, binary/multipart sanitizing, multi-selection), `request` (auth copy/paste, cookie apply, generators).
-- `config.ExtensionConfig` is the only place that reads/writes Montoya `persistence().extensionData()` — typed getters/setters for the auth copy/paste settings edited in the "Copy Authentication" suite tab (`gui.CopyAuthenticationPanel`).
+- `config.ExtensionConfig` is the only place that reads/writes Montoya persistence: `extensionData()` (per project) for the auth copy/paste settings of the "Copy Authentication" tab, `preferences()` (per user, survives project changes) for screenshot settings (border, Studio profile JSON).
+- Screenshots paint Burp's own `syntaxTextArea` (found by component name via `ComponentFinder`; internal, may change between Burp versions). `ScreenshotUtils.captureComponent` hides caret/selection and removes Burp's current-line shade (no API for it: it repaints with the caret on another line and copies those rows back), then restores the caret. For a text component it first resizes it off-screen to the content (`fitForCapture`: longest line, wrapped text capped at `CAPTURE_COLUMNS` or the shown width; height from `getPreferredSize` at that width) and restores the size afterwards, so a narrow pane does not give a tall, thin image (skipped above `MAX_FIT_PIXELS`). The Normal/Full captures rebuild the message in Montoya read-only editors inside a hidden screen-wide `JWindow` (`RebuiltCapture`: shown off screen at opacity 0, because Burp lays editors out only when showing; captured after a short settle timer). Only without a message they fall back to the live panes, finding the `rrvSplitViewerSplitPane` from the Montoya event's `inputEvent().getComponent()` (mouse position only as fallback, never a bigger container: a mouse lookup under the context-menu popup used to capture all of Burp).
+- `feature/screenshot/studio`: `MessageTransformer` (pure, unit-tested) applies a `Profile` of `Rule`s to the message text decoded as ISO-8859-1; `StudioDialog` feeds the result into Montoya `createHttpRequestEditor/ResponseEditor(READ_ONLY)` and captures those. Burp shows headers as ISO-8859-1, so inserted masks/markers must be ASCII. Owner's rule: every Studio rule/option and the border are **off by default** and remember their last used state. Exception: the Quick tab's typed omit/mask terms (`Profile.omitTerms/maskTerms`) are never written to `toJson()`, because they hold real secrets.
 - `gui/CopyAuthenticationDesign.java` is NetBeans GUI-builder output paired with its `.form`; edit it through the form designer or keep both in sync.
 
 ## Origin
 
-Originally forked from `toannguyen3107/ScreenShort`; the last code taken from it was the manual sync in `3fb6855`. Since 2026‑12 this is an independent project (owner's decision): do not add an upstream remote, pull, port or suggest changes from that repo, and do not open PRs to it. `origin` (github.com/nquangit/BurpHelper) is the only remote. Keep the existing "Forked from" credit in `BurpHelper.java` and the README.
-
-The README's "Integrate" feature and `http` package were removed in `3fb6855`; the README is out of date on that.
+Originally forked from `toannguyen3107/ScreenShort`; the last code taken from it was the manual sync in `3fb6855`. Since 2026‑12 this is an independent project (owner's decision): do not add an upstream remote, pull, port or suggest changes from that repo, and do not open PRs to it. `origin` (github.com/nquangit/BurpHelper) is the only remote. Keep the "Forked from" credit in `BurpHelper.java` and the README.

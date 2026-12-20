@@ -31,5 +31,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" target/*-jar-with-dependencies.jar \
+          # One stable asset name for every release; the version is in the tag and the title.
+          cp target/*-jar-with-dependencies.jar BurpHelper.jar
+          gh release create "$GITHUB_REF_NAME" BurpHelper.jar \
             --title "BurpHelper $GITHUB_REF_NAME" --generate-notes --verify-tag

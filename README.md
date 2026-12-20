@@ -74,11 +74,11 @@ mvn -B -ntp package
 The maintainer builds in WSL (`wsl -d kali-linux -e bash -lc 'cd <repo> && mvn -B -ntp package'`). `build.ps1` is a legacy Windows script (hardcoded JDK and NetBeans Maven paths).
 
 ### Download
-Every release on the GitHub **Releases** page carries the ready-to-load `BurpHelper-<version>-jar-with-dependencies.jar`.
+Every release on the GitHub **Releases** page carries the ready-to-load `BurpHelper.jar` (the version is in the release tag).
 
 ### CI and releases
 *   **CI** (`.github/workflows/ci.yml`): every push to `main` and every pull request builds and runs the tests with JDK 21; the JAR is kept as a workflow artifact.
-*   **Release** (`.github/workflows/release.yml`): pushing a tag `v<version>` builds with that version (the tag overrides `pom.xml`), runs the tests and publishes a GitHub release with the JAR and generated notes:
+*   **Release** (`.github/workflows/release.yml`): pushing a tag `v<version>` builds with that version (the tag overrides `pom.xml`), runs the tests and publishes a GitHub release with the JAR (as `BurpHelper.jar`) and generated notes:
     ```bash
     git tag v1.3 && git push origin v1.3
     ```

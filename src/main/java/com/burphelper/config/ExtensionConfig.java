@@ -48,7 +48,7 @@ public class ExtensionConfig {
 
     public String getBodyField() {
         String value = api.persistence().extensionData().getString(KEY_BODY_FIELD);
-        return value != null ? value : "null"; // Default to null
+        return value != null ? value : "";
     }
 
     public void setBodyField(String bodyField) {

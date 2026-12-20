@@ -24,7 +24,6 @@ import com.burphelper.feature.screenshot.ScreenshotUtils;
 import com.burphelper.feature.screenshot.studio.StudioDialog;
 import com.burphelper.feature.request.ApplyCookieChangeActionMenuHandler;
 import com.burphelper.feature.request.AuthenticationCopyPasteActionMenuHandler;
-import com.burphelper.feature.request.GenerateMenuHandler;
 
 public class ContextMenu implements ContextMenuItemsProvider {
 
@@ -34,7 +33,6 @@ public class ContextMenu implements ContextMenuItemsProvider {
     private final ScreenshotUtils screenshotUtils;
     private final AuthenticationCopyPasteActionMenuHandler authenticationCopyActionMenuHandler;
     private final ApplyCookieChangeActionMenuHandler applyCookieChangeActionMenuHandler;
-    private final GenerateMenuHandler generateMenuHandler;
 
     public ContextMenu(MontoyaApi api) {
         this.api = api;
@@ -43,7 +41,6 @@ public class ContextMenu implements ContextMenuItemsProvider {
         this.screenshotUtils = new ScreenshotUtils(api);
         this.authenticationCopyActionMenuHandler = new AuthenticationCopyPasteActionMenuHandler(api);
         this.applyCookieChangeActionMenuHandler = new ApplyCookieChangeActionMenuHandler(api);
-        this.generateMenuHandler = new GenerateMenuHandler(api);
     }
 
     @Override
@@ -142,16 +139,6 @@ public class ContextMenu implements ContextMenuItemsProvider {
             applyCookieChange.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_X, KeyEvent.CTRL_DOWN_MASK | KeyEvent.SHIFT_DOWN_MASK));
             menuItems.add(applyCookieChange);
         }
-
-        // Generate
-        String generateMenuKey = "Generate";
-        JMenuItem generateMenu = new JMenu(generateMenuKey);
-
-        JMenuItem generateUUID = new JMenuItem("Gen UUIDv4");
-        generateUUID.addActionListener(e -> generateMenuHandler.generateUUIDv4(event));
-
-        generateMenu.add(generateUUID);
-        menuItems.add(generateMenu);
 
         return menuItems;
     }

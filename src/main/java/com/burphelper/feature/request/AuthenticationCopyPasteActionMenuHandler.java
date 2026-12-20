@@ -1,8 +1,8 @@
 package com.burphelper.feature.request;
 
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import burp.api.montoya.ui.hotkey.HotKeyEvent;
@@ -14,7 +14,7 @@ import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Optional;
 import org.json.JSONObject;
 
 public class AuthenticationCopyPasteActionMenuHandler {
@@ -25,77 +25,88 @@ public class AuthenticationCopyPasteActionMenuHandler {
         this.api = api;
     }
 
+    /** Authorization, Cookie and the custom headers from the settings, without case-insensitive duplicates. */
+    static List<String> authHeaderNames(String customHeader) {
+        List<String> names = new ArrayList<>();
+        List<String> all = new ArrayList<>();
+        if (customHeader != null) {
+            all.addAll(List.of(customHeader.split(",")));
+        }
+        all.add("Authorization");
+        all.add("Cookie");
+        for (String h : all) {
+            String trimmed = h.trim();
+            if (!trimmed.isEmpty() && names.stream().noneMatch(trimmed::equalsIgnoreCase)) {
+                names.add(trimmed);
+            }
+        }
+        return names;
+    }
+
+    /** What a paste applies: allowed headers as {name, value}, and the body value (last line without ": "), or null. */
+    record Pasted(List<String[]> headers, String bodyValue) {
+    }
+
+    static Pasted parseClipboard(String text, List<String> allowedHeaders) {
+        List<String[]> headers = new ArrayList<>();
+        String bodyValue = null;
+        for (String line : text.split("\\R")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] header = line.split(": ", 2);
+            if (header.length < 2) {
+                bodyValue = line;
+            } else if (allowedHeaders.stream().anyMatch(header[0].trim()::equalsIgnoreCase)) {
+                headers.add(new String[]{header[0].trim(), header[1]});
+            }
+        }
+        return new Pasted(headers, bodyValue);
+    }
+
     public void handleCopyAuthentication(HttpRequestResponse requestResponse) {
         ExtensionConfig config = new ExtensionConfig(api);
-        boolean headerAuthentication = config.isHeaderAuthenticationEnabled();
-        boolean bodyAuthentication = config.isBodyAuthenticationEnabled();
-
-        String customHeader = config.getCustomHeaderAuthentication();
-        String bodyType = null;
-        String bodyField = null;
-
         String data = "";
-        if (headerAuthentication) {
-            List<String> headerList = new ArrayList<>();
-            if (customHeader != null && !customHeader.strip().equals("")) {
-                for (String h : customHeader.split(",")) {
-                    String trimmed = h.trim();
-                    if (!trimmed.isEmpty()) {
-                        headerList.add(trimmed);
-                    }
-                }
-            }
-            if (!headerList.contains("Authorization")) {
-                headerList.add("Authorization");
-            }
-            if (!headerList.contains("Cookie")) {
-                headerList.add("Cookie");
-            }
-
-            for (String header : headerList) {
+        if (config.isHeaderAuthenticationEnabled()) {
+            for (String header : authHeaderNames(config.getCustomHeaderAuthentication())) {
                 if (requestResponse.request().hasHeader(header)) {
                     data += requestResponse.request().header(header).toString() + "\n";
                 }
             }
         }
 
-        if (bodyAuthentication) {
-            bodyType = config.getBodyType();
-            bodyField = config.getBodyField();
-
-            if (bodyType != null && bodyType.equalsIgnoreCase("json") && bodyField != null) {
-                String[] jq = bodyField.split("\\.");
-                String body = requestResponse.request().bodyToString();
-
-                try {
-                    var jo = new JSONObject(body);
-
-                    Object value = jo;
-                    for (String key : jq) {
-                        if (value instanceof JSONObject) {
-                            value = ((JSONObject) value).opt(key);
-
-                            if (value == null) {
-                                api.logging().logToError("bodyField cannot find key: " + key);
-                                break;
-                            }
-                        } else {
-                            api.logging().logToError("bodyField isn't json at key: " + key);
+        String bodyField = config.getBodyField();
+        if (config.isBodyAuthenticationEnabled() && "json".equalsIgnoreCase(config.getBodyType()) && !bodyField.isBlank()) {
+            try {
+                Object value = new JSONObject(requestResponse.request().bodyToString());
+                for (String key : bodyField.split("\\.")) {
+                    if (value instanceof JSONObject) {
+                        value = ((JSONObject) value).opt(key);
+                        if (value == null) {
+                            api.logging().logToError("bodyField cannot find key: " + key);
                             break;
                         }
+                    } else {
+                        api.logging().logToError("bodyField isn't json at key: " + key);
+                        value = null;
+                        break;
                     }
-                    if (value != null) {
-                        data += value.toString();
-                    }
-                } catch (Exception ex) {
-                    api.logging().logToError(ex.toString());
                 }
+                if (value != null) {
+                    data += value.toString();
+                }
+            } catch (Exception ex) {
+                api.logging().logToError(ex.toString());
             }
         }
 
-        StringSelection stringSelection = new StringSelection(data);
+        if (data.isEmpty()) {
+            // Keep the clipboard as it was rather than wiping it.
+            api.logging().logToError("Copy Authentication: nothing to copy from this request");
+            return;
+        }
         Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-        clipboard.setContents(stringSelection, null);
+        clipboard.setContents(new StringSelection(data), null);
     }
 
     public void handleGlobalCopyAuthentication(HotKeyEvent event) {
@@ -109,7 +120,12 @@ public class AuthenticationCopyPasteActionMenuHandler {
         this.handleCopyAuthentication(requestResponse);
     }
 
-    private void handlePaste(MessageEditorHttpRequestResponse editor) {
+    private void handlePaste(Optional<MessageEditorHttpRequestResponse> maybeEditor) {
+        if (maybeEditor.isEmpty()) {
+            api.logging().logToError("Paste Authentication: no message editor");
+            return;
+        }
+        MessageEditorHttpRequestResponse editor = maybeEditor.get();
         Transferable clipboard = Toolkit.getDefaultToolkit().getSystemClipboard().getContents(null);
         String content = null;
         if (clipboard != null && clipboard.isDataFlavorSupported(DataFlavor.stringFlavor)) {
@@ -124,66 +140,57 @@ public class AuthenticationCopyPasteActionMenuHandler {
             api.logging().logToError("cannot read clipboard");
             return;
         }
-        var originalRequest = editor.requestResponse().request();
-        String[] clipboardHeaders = content.split("\n");
+
         ExtensionConfig config = new ExtensionConfig(api);
-        for (String i : clipboardHeaders) {
-            String[] header = i.split(": ");
-            if (header.length < 2) {
-                String bodyType = config.getBodyType();
-                String bodyField = config.getBodyField();
-                if ("json".equalsIgnoreCase(bodyType) && bodyField != null && !bodyField.isBlank()) {
+        List<String> allowed = config.isHeaderAuthenticationEnabled()
+                ? authHeaderNames(config.getCustomHeaderAuthentication())
+                : List.of();
+        Pasted pasted = parseClipboard(content, allowed);
 
-                    try {
-                        String[] keys = bodyField.split("\\.");
-                        String body = originalRequest.bodyToString();
-                        JSONObject jo = new JSONObject(body);
-
-                        Object parent = jo;
-                        boolean error = false;
-                        for (var idx = 0; idx < keys.length - 1; idx++) {
-                            if (parent instanceof JSONObject) {
-                                parent = ((JSONObject) parent).opt(keys[idx]);
-
-                                if (parent == null) {
-                                    api.logging().logToError("Object not found at key: " + keys[idx]);
-                                    error = true;
-                                    break;
-                                }
-                            } else {
-                                api.logging().logToError("Body isn't json at key: " + keys[idx]);
-                                error = true;
-                                break;
-                            }
-
-                        }
-                        if (!error && parent != null) {
-                            String lastKey = keys[keys.length - 1];
-                            ((JSONObject) parent).put(lastKey, header[0]);
-
-                            String newBody = jo.toString();
-                            originalRequest = originalRequest.withBody(newBody);
-                        }
-                    } catch (Exception ex) {
-                        api.logging().logToError("Error updating JSON body: " + ex.toString());
-                    }
-                }
-
-                continue;
-            }
-            originalRequest = originalRequest.withRemovedHeader(header[0]).withAddedHeader(header[0], header[1]);
+        HttpRequest request = editor.requestResponse().request();
+        boolean changed = false;
+        for (String[] header : pasted.headers()) {
+            request = request.hasHeader(header[0])
+                    ? request.withUpdatedHeader(header[0], header[1])
+                    : request.withAddedHeader(header[0], header[1]);
+            changed = true;
         }
-        editor.setRequest(originalRequest);
+
+        String bodyField = config.getBodyField();
+        if (pasted.bodyValue() != null && config.isBodyAuthenticationEnabled()
+                && "json".equalsIgnoreCase(config.getBodyType()) && !bodyField.isBlank()) {
+            try {
+                String[] keys = bodyField.split("\\.");
+                JSONObject jo = new JSONObject(request.bodyToString());
+                Object parent = jo;
+                for (int idx = 0; idx < keys.length - 1 && parent != null; idx++) {
+                    parent = parent instanceof JSONObject ? ((JSONObject) parent).opt(keys[idx]) : null;
+                }
+                if (parent instanceof JSONObject) {
+                    ((JSONObject) parent).put(keys[keys.length - 1], pasted.bodyValue());
+                    request = request.withBody(jo.toString());
+                    changed = true;
+                } else {
+                    api.logging().logToError("Paste Authentication: body has no JSON object at " + bodyField);
+                }
+            } catch (Exception ex) {
+                api.logging().logToError("Error updating JSON body: " + ex.toString());
+            }
+        }
+
+        if (!changed) {
+            api.logging().logToError("Paste Authentication: clipboard holds no configured header or body value");
+            return;
+        }
+        editor.setRequest(request);
     }
 
     public void handlePasteAuthentication(ContextMenuEvent event) {
-        MessageEditorHttpRequestResponse editor = event.messageEditorRequestResponse().get();
-        this.handlePaste(editor);
+        this.handlePaste(event.messageEditorRequestResponse());
     }
 
     public void handleGlobalPasteAuthentication(HotKeyEvent event) {
-        MessageEditorHttpRequestResponse editor = event.messageEditorRequestResponse().get();
-        this.handlePaste(editor);
+        this.handlePaste(event.messageEditorRequestResponse());
     }
 
 }

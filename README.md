@@ -1,6 +1,6 @@
 # BurpHelper Extension
 
-BurpHelper is a Burp Suite extension (Montoya API) that speeds up pentest workflows: annotated screenshots of request/response editors, copying requests to Excel (PCopy), copying/pasting authentication tokens between requests, applying `Set-Cookie` values to a request, and UUID generation.
+BurpHelper is a Burp Suite extension (Montoya API) that speeds up pentest workflows: annotated screenshots of request/response editors, copying requests to Excel (PCopy), copying/pasting authentication tokens between requests and applying `Set-Cookie` values to a request.
 
 ---
 
@@ -14,7 +14,7 @@ Everything lives under `com.burphelper`:
 *   **`feature`**:
     *   `screenshot`: capture + annotation editor; `screenshot/studio` is Screenshot Studio (hide/mask on a copy, then capture); `screenshot/legacy` keeps the older screenshot flow (incl. original vs. edited request).
     *   `excelcopy`: PCopy formatting for Excel.
-    *   `request`: authentication copy/paste, apply cookie change, generators.
+    *   `request`: authentication copy/paste, apply cookie change.
 
 ---
 
@@ -49,13 +49,10 @@ Context menu **Screenshot (Legacy)**: **Normal**, **Full**, and in the Proxy too
     *   **Body Authentication handle**: enable, choose body type and a dotted key path (e.g. `data.token`). Only `json` is currently implemented.
     *   Click **Save**.
 *   **Copy Authentication** – `Ctrl+Shift+C`: copy the configured values from the selected request.
-*   **Paste Authentication** – `Ctrl+Shift+V`: replace those headers / JSON fields in the request in the current editor.
+*   **Paste Authentication** – `Ctrl+Shift+V`: replace those headers / JSON fields in the request in the current editor. Only the configured headers are taken from the clipboard (other lines are ignored), and the JSON field only when Body Authentication is enabled. Copy leaves the clipboard untouched when the request has none of them.
 
 ### 4. Apply Cookie Change
 *   **Apply Cookie Change** – `Ctrl+Shift+X` (in a message editor): merges the response's `Set-Cookie` values into the request's `Cookie` header.
-
-### 5. Generate
-*   **Generate** → **Gen UUIDv4**: copies a random UUID v4 to the clipboard.
 
 Hotkeys work inside HTTP message editors.
 

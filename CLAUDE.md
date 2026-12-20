@@ -26,15 +26,8 @@ BurpHelper is a Burp Suite extension (Java 21, Montoya API) for pentest workflow
 - `config.ExtensionConfig` is the only place that reads/writes Montoya `persistence().extensionData()` — typed getters/setters for the auth copy/paste settings edited in the "Copy Authentication" suite tab (`gui.CopyAuthenticationPanel`).
 - `gui/CopyAuthenticationDesign.java` is NetBeans GUI-builder output paired with its `.form`; edit it through the form designer or keep both in sync.
 
-## Upstream
+## Origin
 
-This repo (`origin` = github.com/nquangit/BurpHelper) is a fork of `toannguyen3107/ScreenShort` (add as remote `upstream`). The fork restructured packages (`com.screenshort.utils.*` → `com.burphelper.feature.*`), so upstream changes cannot be merged with git — they are ported by hand (last manual sync: commit `3fb6855`, covering upstream up to 2026‑02‑04). To review new upstream work:
-
-```powershell
-git fetch upstream
-git log --no-merges --format='%h %ad %s' --date=short 8594d31..upstream/main
-```
-
-Sync policy (owner's decision): only port upstream changes that fix or genuinely improve a feature this fork already has — do not adopt new upstream features by default. Never port `GenDataToJson` (JSON export of requests to file) or its hotkeys. The upstream PCopy hotkeys (`Ctrl+Alt+Space` / `Ctrl+Alt+X`) are also left out; PCopy is reachable from the context menu.
+Originally forked from `toannguyen3107/ScreenShort`; the last code taken from it was the manual sync in `3fb6855`. Since 2026‑12 this is an independent project (owner's decision): do not add an upstream remote, pull, port or suggest changes from that repo, and do not open PRs to it. `origin` (github.com/nquangit/BurpHelper) is the only remote. Keep the existing "Forked from" credit in `BurpHelper.java` and the README.
 
 The README's "Integrate" feature and `http` package were removed in `3fb6855`; the README is out of date on that.

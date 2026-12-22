@@ -20,7 +20,6 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.List;
-import javax.swing.Icon;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JTextArea;
@@ -57,10 +56,14 @@ public class ScreenshotUtils {
      */
     private void capture(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor, boolean textOnly) {
         Component split = findSplitViewer(event);
+        RenderedPage.capture(ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE),
+                page -> capture(split, editor, textOnly, page));
+    }
+
+    private void capture(Component split, Optional<MessageEditorHttpRequestResponse> editor, boolean textOnly, BufferedImage page) {
         Component reqPane = ComponentFinder.getComponentByName(split, Constants.REQUESTS_PANE);
         Component resPane = ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE);
         String requestText = requestText(reqPane);
-        BufferedImage page = shownPage(resPane);
 
         HttpRequestResponse rr = editor.map(MessageEditorHttpRequestResponse::requestResponse).orElse(null);
         HttpService service = rr == null || rr.request() == null ? null : rr.request().httpService();
@@ -107,7 +110,11 @@ public class ScreenshotUtils {
     public void openStudio(ContextMenuEvent event, HttpRequestResponse rr) {
         boolean fromEditor = rr == null || event.messageEditorRequestResponse().isPresent();
         Component split = fromEditor ? findSplitViewer(event) : null;
-        BufferedImage page = shownPage(ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE));
+        RenderedPage.capture(ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE),
+                page -> openStudio(split, rr, page));
+    }
+
+    private void openStudio(Component split, HttpRequestResponse rr, BufferedImage page) {
         boolean responseKnown = true;
         if (rr == null) {
             String requestText = requestText(ComponentFinder.getComponentByName(split, Constants.REQUESTS_PANE));
@@ -128,34 +135,6 @@ public class ScreenshotUtils {
     private static HttpRequestResponse bestMatch(List<HttpRequestResponse> shown, String target) {
         return shown.stream().filter(m -> StudioDialog.targetOf(m.request().httpService()).equals(target))
                 .findFirst().orElse(shown.get(0));
-    }
-
-    /** The rendered page when the response pane is on the Render tab, else null. */
-    private static BufferedImage shownPage(Component resPane) {
-        return Constants.RENDER_TAB.equals(ComponentFinder.selectedTab(resPane)) ? renderedPage(resPane) : null;
-    }
-
-    /** The whole page on the Render tab (Burp shows it as the icon of a label), or null while it is not there yet. */
-    private static BufferedImage renderedPage(Component resPane) {
-        Component view = ComponentFinder.getComponentByName(resPane, Constants.TAB_VIEW_PREFIX + Constants.RENDER_TAB);
-        if (!(ComponentFinder.shownContent(view) instanceof Component content)
-                || !(ComponentFinder.findVisible(content, c -> c instanceof JLabel l && l.getIcon() != null) instanceof JLabel label)) {
-            return null;
-        }
-        Icon icon = label.getIcon();
-        if (icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {
-            return null;
-        }
-        BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setColor(Color.WHITE);
-            g.fillRect(0, 0, image.getWidth(), image.getHeight());
-            icon.paintIcon(label, g, 0, 0);
-        } finally {
-            g.dispose();
-        }
-        return image;
     }
 
     /** Captures the panes as they are on screen. */

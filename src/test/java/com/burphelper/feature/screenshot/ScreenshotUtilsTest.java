@@ -46,4 +46,11 @@ public class ScreenshotUtilsTest extends TestCase {
         prettyCard.setVisible(false);
         assertSame(page, ComponentFinder.shownContent(editor));
     }
+
+    public void testRenderedPageKeepsTheScrolledPlace() {
+        assertEquals(0, RenderedPage.top(0, 3000, 1000));
+        assertEquals(1500, RenderedPage.top(0.5, 3000, 1000));
+        assertEquals("stops at the last screenful", 2000, RenderedPage.top(0.9, 3000, 1000));
+        assertEquals("short page", 0, RenderedPage.top(0.9, 800, 800));
+    }
 }

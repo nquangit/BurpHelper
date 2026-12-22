@@ -14,6 +14,7 @@ import burp.api.montoya.core.ToolType;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.ContextMenuItemsProvider;
+import burp.api.montoya.ui.contextmenu.InvocationType;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import burp.api.montoya.ui.hotkey.HotKeyContext;
 import burp.api.montoya.ui.hotkey.HotKeyHandler;
@@ -21,7 +22,6 @@ import burp.api.montoya.ui.hotkey.HotKeyEvent;
 import com.burphelper.feature.excelcopy.ExcelCopyMenuActionHandler;
 import com.burphelper.feature.screenshot.legacy.LegacyScreenshotMenuActionHandler;
 import com.burphelper.feature.screenshot.ScreenshotUtils;
-import com.burphelper.feature.screenshot.studio.StudioDialog;
 import com.burphelper.feature.request.ApplyCookieChangeActionMenuHandler;
 import com.burphelper.feature.request.AuthenticationCopyPasteActionMenuHandler;
 
@@ -94,9 +94,10 @@ public class ContextMenu implements ContextMenuItemsProvider {
                 ? null
                 : selectedRequestResponses.get(0);
 
-        if (requestResponse != null) {
+        // On the Render tab Burp passes no message; openStudio finds it from what is on screen.
+        if (requestResponse != null || event.isFrom(InvocationType.MESSAGE_VIEWER_RESPONSE, InvocationType.MESSAGE_EDITOR_RESPONSE)) {
             JMenuItem studio = new JMenuItem("Studio (hide/mask, then capture)...");
-            studio.addActionListener(e -> new StudioDialog(api, requestResponse).open());
+            studio.addActionListener(e -> screenshotUtils.openStudio(event, requestResponse));
             screenshotMenu.add(studio);
         }
 

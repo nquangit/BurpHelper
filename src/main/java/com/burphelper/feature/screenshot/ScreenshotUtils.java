@@ -4,6 +4,7 @@ import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ComponentEvent;
+import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import com.burphelper.feature.screenshot.studio.StudioDialog;
 import java.util.Optional;
@@ -21,6 +22,7 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import javax.swing.Icon;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -58,6 +60,7 @@ public class ScreenshotUtils {
         Component reqPane = ComponentFinder.getComponentByName(split, Constants.REQUESTS_PANE);
         Component resPane = ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE);
         String requestText = requestText(reqPane);
+        BufferedImage page = shownPage(resPane);
 
         HttpRequestResponse rr = editor.map(MessageEditorHttpRequestResponse::requestResponse).orElse(null);
         HttpService service = rr == null || rr.request() == null ? null : rr.request().httpService();
@@ -65,9 +68,11 @@ public class ScreenshotUtils {
             // Burp passes no message for the Render tab.
             List<HttpRequestResponse> shown = shownMessages.withRequestText(requestText);
             if (!shown.isEmpty()) {
-                service = shown.get(0).request().httpService();
-                // Panes with the same request but another response: which one this is cannot be told.
-                rr = sameMessages(shown) ? shown.get(0) : null;
+                HttpRequestResponse match = bestMatch(shown, targetOnScreen(split, requestText));
+                service = match.request().httpService();
+                // Panes with the same request but another response: which one this is cannot be told,
+                // and it does not matter when the page on screen stands in for the response.
+                rr = page != null || sameMessages(shown) ? match : null;
             }
         }
         String target = service != null ? StudioDialog.targetOf(service) : targetOnScreen(split, requestText);
@@ -80,12 +85,8 @@ public class ScreenshotUtils {
             return;
         }
         String responseTab = ComponentFinder.selectedTab(resPane);
-        BufferedImage page = null;
-        if (Constants.RENDER_TAB.equals(responseTab)) {
-            page = renderedPage(resPane);
-            if (page == null) {
-                responseTab = null; // still rendering: Burp shows the text until the page is ready
-            }
+        if (page == null && Constants.RENDER_TAB.equals(responseTab)) {
+            responseTab = null; // still rendering: Burp shows the text until the page is ready
         }
         new RebuiltCapture(api, this).capture(rr, textOnly, ComponentFinder.selectedTab(reqPane), responseTab, page,
                 image -> {
@@ -95,6 +96,43 @@ public class ScreenshotUtils {
                         captureShown(split, reqPane, resPane, textOnly, target);
                     }
                 });
+    }
+
+    /**
+     * Opens the Studio on this message, with the rendered page when the event came from an editor whose
+     * response is on the Render tab.
+     *
+     * @param rr null when Burp passed no message (menu opened on the Render tab)
+     */
+    public void openStudio(ContextMenuEvent event, HttpRequestResponse rr) {
+        boolean fromEditor = rr == null || event.messageEditorRequestResponse().isPresent();
+        Component split = fromEditor ? findSplitViewer(event) : null;
+        BufferedImage page = shownPage(ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE));
+        boolean responseKnown = true;
+        if (rr == null) {
+            String requestText = requestText(ComponentFinder.getComponentByName(split, Constants.REQUESTS_PANE));
+            List<HttpRequestResponse> shown = shownMessages.withRequestText(requestText);
+            responseKnown = !shown.isEmpty() && sameMessages(shown);
+            if (!responseKnown && (shown.isEmpty() || page == null)) {
+                JOptionPane.showMessageDialog(api.userInterface().swingUtils().suiteFrame(),
+                        "Burp does not say which message the Render tab shows.\nOpen Studio from the request or the Pretty/Raw tab.",
+                        "Screenshot Studio", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            rr = bestMatch(shown, targetOnScreen(split, requestText));
+        }
+        new StudioDialog(api, rr, page, responseKnown).open();
+    }
+
+    /** Of messages with the same request, the one sent to the target on screen, else the first. */
+    private static HttpRequestResponse bestMatch(List<HttpRequestResponse> shown, String target) {
+        return shown.stream().filter(m -> StudioDialog.targetOf(m.request().httpService()).equals(target))
+                .findFirst().orElse(shown.get(0));
+    }
+
+    /** The rendered page when the response pane is on the Render tab, else null. */
+    private static BufferedImage shownPage(Component resPane) {
+        return Constants.RENDER_TAB.equals(ComponentFinder.selectedTab(resPane)) ? renderedPage(resPane) : null;
     }
 
     /** The whole page on the Render tab (Burp shows it as the icon of a label), or null while it is not there yet. */

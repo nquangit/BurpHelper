@@ -11,6 +11,7 @@ import burp.api.montoya.ui.editor.HttpRequestEditor;
 import burp.api.montoya.ui.editor.HttpResponseEditor;
 import com.burphelper.config.ExtensionConfig;
 import com.burphelper.feature.screenshot.AnnotationEditor;
+import com.burphelper.feature.screenshot.Constants;
 import com.burphelper.feature.screenshot.RebuiltCapture;
 import com.burphelper.feature.screenshot.ScreenshotUtils;
 
@@ -40,6 +41,9 @@ public class StudioDialog {
     private final HttpService service;
     private final String requestText;
     private final String responseText;
+    /** The page from the Render tab the Studio was opened on, else null. */
+    private final BufferedImage page;
+    private final JCheckBox showPage = new JCheckBox("Show the response as the rendered page");
 
     private Profile profile;
     private HttpRequestEditor requestEditor;
@@ -56,7 +60,12 @@ public class StudioDialog {
     private final List<JLabel> ruleCounts = new ArrayList<>();
     private final Timer refresh = new Timer(200, e -> render());
 
-    public StudioDialog(MontoyaApi api, HttpRequestResponse original) {
+    /**
+     * @param page          the rendered page to offer in place of the response text, or null
+     * @param responseKnown false when only the page is certain to belong to this request, so the
+     *                      response text cannot be shown instead
+     */
+    public StudioDialog(MontoyaApi api, HttpRequestResponse original, BufferedImage page, boolean responseKnown) {
         this.api = api;
         this.config = new ExtensionConfig(api);
         this.screenshots = new ScreenshotUtils(api);
@@ -65,6 +74,9 @@ public class StudioDialog {
         this.requestText = new String(original.request().toByteArray().getBytes(), StandardCharsets.ISO_8859_1);
         this.responseText = original.response() == null ? null
                 : new String(original.response().toByteArray().getBytes(), StandardCharsets.ISO_8859_1);
+        this.page = responseText == null ? null : page;
+        showPage.setSelected(this.page != null);
+        showPage.setEnabled(responseKnown);
         this.profile = Profile.fromJson(config.getStudioProfileJson());
         refresh.setRepeats(false);
         onChange(requestLines, this::schedule);
@@ -99,6 +111,22 @@ public class StudioDialog {
             preview.setResizeWeight(0.5);
             previewComponent = preview;
         }
+        if (page != null) {
+            JSplitPane sides = preview;
+            JLabel picture = new JLabel(new ImageIcon(page), SwingConstants.LEFT);
+            picture.setVerticalAlignment(SwingConstants.TOP);
+            JScrollPane pageView = new JScrollPane(picture);
+            Runnable showSide = () -> {
+                int divider = sides.getDividerLocation();
+                sides.setRightComponent(showPage.isSelected() ? pageView : responseEditor.uiComponent());
+                sides.setDividerLocation(divider);
+            };
+            showSide.run();
+            showPage.addActionListener(e -> {
+                showSide.run();
+                schedule();
+            });
+        }
 
         maskText.setText(profile.maskText);
         rebuildTabs();
@@ -110,7 +138,13 @@ public class StudioDialog {
 
         JPanel left = new JPanel(new BorderLayout(0, GAP));
         left.setBorder(BorderFactory.createEmptyBorder(GAP, GAP, GAP, 0));
-        left.add(maskRow, BorderLayout.NORTH);
+        JPanel top = new JPanel(new BorderLayout(0, GAP));
+        top.add(maskRow, BorderLayout.NORTH);
+        if (page != null) {
+            showPage.setToolTipText("Hiding and masking change the request and the response text, not this picture");
+            top.add(showPage, BorderLayout.SOUTH);
+        }
+        left.add(top, BorderLayout.NORTH);
         left.add(tabs, BorderLayout.CENTER);
         left.setPreferredSize(new Dimension(440, 600));
 
@@ -335,6 +369,9 @@ public class StudioDialog {
                     ranges(responseLines, "Response lines", errors));
             responseEditor.setResponse(HttpResponse.httpResponse(latin1(res.text())));
             errors.addAll(res.errors());
+            if (showPage.isSelected() && !res.text().equals(responseText)) {
+                errors.add("The rendered page is a picture: hiding and masking do NOT change it");
+            }
         }
 
         int ruleMatches = 0;
@@ -381,7 +418,7 @@ public class StudioDialog {
         HttpRequestResponse edited = HttpRequestResponse.httpRequestResponse(requestEditor.getRequest(),
                 responseText == null ? null : responseEditor.getResponse());
         String target = MessageTransformer.transformTarget(targetOf(service), profile);
-        new RebuiltCapture(api, screenshots).capture(edited, true, null, null, null, image -> {
+        new RebuiltCapture(api, screenshots).capture(edited, true, null, showPage.isSelected() ? Constants.RENDER_TAB : null, showPage.isSelected() ? page : null, image -> {
             if (image == null) {
                 JOptionPane.showMessageDialog(dialog, "Capture failed, see the extension's Errors tab.", "Screenshot Studio",
                         JOptionPane.ERROR_MESSAGE);

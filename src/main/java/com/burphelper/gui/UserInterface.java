@@ -19,18 +19,19 @@ public class UserInterface {
     private JPanel ui;
     MontoyaApi api;
 
-    public UserInterface(MontoyaApi api) {
+    public UserInterface(MontoyaApi api, Hotkeys hotkeys) {
         this.api = api;
         this.ui = new JPanel();
         this.ui.setLayout(new GridLayout(1, 1));
 
-        this.ui.add(this.addTabPane());
+        this.ui.add(this.addTabPane(hotkeys));
         api.persistence().extensionData().setBoolean("headerAuthentication", true);
     }
 
-    private JTabbedPane addTabPane() {
+    private JTabbedPane addTabPane(Hotkeys hotkeys) {
         JTabbedPane tabbedPane = new JTabbedPane();
         tabbedPane.add("Copy Authentication", (new CopyAuthenticationPanel(api)).initCopyAuthenticationPanel());
+        tabbedPane.add("Hotkeys", new HotkeysPanel(hotkeys).build());
 
         return tabbedPane;
     }

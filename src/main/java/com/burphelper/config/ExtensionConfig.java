@@ -1,6 +1,7 @@
 package com.burphelper.config;
 
 import burp.api.montoya.MontoyaApi;
+import javax.swing.KeyStroke;
 
 /**
  * Service to manage configuration persistence for the BurpHelper extension.
@@ -85,6 +86,17 @@ public class ExtensionConfig {
 
     public void setScreenshotBorderSize(int size) {
         api.persistence().preferences().setInteger(PREF_BORDER_SIZE, size);
+    }
+
+    private static final String PREF_HOTKEY = "burphelper.hotkey.";
+
+    /** null: no hotkey. */
+    public KeyStroke getHotkey(HotkeyAction action) {
+        return action.fromStored(api.persistence().preferences().getString(PREF_HOTKEY + action.name()));
+    }
+
+    public void setHotkey(HotkeyAction action, KeyStroke key) {
+        api.persistence().preferences().setString(PREF_HOTKEY + action.name(), key == null ? "" : key.toString());
     }
 
     public String getStudioProfileJson() {

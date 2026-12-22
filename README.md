@@ -9,8 +9,8 @@ BurpHelper is a Burp Suite extension (Montoya API) that speeds up pentest workfl
 Everything lives under `com.burphelper`:
 
 *   **`BurpHelper`**: entry point implementing Montoya's `BurpExtension`. Registers the context menu, hotkeys and the **BurpHelper** suite tab.
-*   **`config.ExtensionConfig`**: typed accessors over Montoya persistence: project data for Copy Authentication, user preferences for screenshot settings.
-*   **`gui`**: `ContextMenu` (all context-menu items and hotkeys), `UserInterface` (suite tab), `CopyAuthenticationPanel` / `CopyAuthenticationDesign` (settings panel).
+*   **`config.ExtensionConfig`**: typed accessors over Montoya persistence: project data for Copy Authentication, user preferences for screenshot settings and hotkeys. `config.HotkeyAction` lists everything that can have a hotkey.
+*   **`gui`**: `ContextMenu` (all context-menu items and hotkey handlers), `Hotkeys` / `HotkeysPanel` (registration and settings tab), `UserInterface` (suite tab), `CopyAuthenticationPanel` / `CopyAuthenticationDesign` (settings panel).
 *   **`feature`**:
     *   `screenshot`: capture + annotation editor; `screenshot/studio` is Screenshot Studio (hide/mask on a copy, then capture); `screenshot/legacy` keeps the older screenshot flow (incl. original vs. edited request).
     *   `excelcopy`: PCopy formatting for Excel.
@@ -22,7 +22,7 @@ Everything lives under `com.burphelper`:
 
 ### 1. Screenshot & Annotation
 Context menu **Screenshot**:
-*   **Annotate Component (Normal)** – `Ctrl+Shift+S`: the request and response editors as Burp shows them (tabs, text, search bar), tall enough to show all the text, with the `Target:` line at the top right. Burp 2026.12 already uses `Ctrl+Shift+S`, so use the menu there.
+*   **Annotate Component (Normal)** – `Ctrl+Shift+S`: the request and response editors as Burp shows them (tabs, text, search bar), tall enough to show all the text, with the `Target:` line at the top right. Burp 2026.12 already uses `Ctrl+Shift+S`: pick another one in **Hotkeys** (section 5) or use the menu.
 *   **Annotate Full Req/Res (Full)** – `Ctrl+Shift+Space`: the same image as Annotate Component cut down to the text panes (line numbers and text, no tabs or search bar), request and response side by side, with the `Target:` line at the top right.
 *   Both rebuild the message in fresh Burp editors inside a hidden, screen-wide window and capture those, so the image does not depend on how wide or tall the panes are on screen. They show the tab selected on screen for each side (Pretty, Raw, Hex, Render). On **Render** the image holds the whole page as Burp has drawn it, so wait until the page shows before capturing (Burp first shows it blank).
 
@@ -50,12 +50,16 @@ Context menu **Screenshot (Legacy)**: **Normal**, **Full**, and in the Proxy too
     *   **Body Authentication handle**: enable, choose body type and a dotted key path (e.g. `data.token`). Only `json` is currently implemented.
     *   Click **Save**.
 *   **Copy Authentication** – `Ctrl+Shift+C`: copy the configured values from the selected request.
-*   **Paste Authentication** – `Ctrl+Shift+V`: replace those headers / JSON fields in the request in the current editor. Only the configured headers are taken from the clipboard (other lines are ignored), and the JSON field only when Body Authentication is enabled. Copy leaves the clipboard untouched when the request has none of them.
+*   **Paste Authentication** – `Ctrl+Shift+V` (taken by Burp 2026.12's *Paste from history*; pick another one in **Hotkeys**): replace those headers / JSON fields in the request in the current editor. Only the configured headers are taken from the clipboard (other lines are ignored), and the JSON field only when Body Authentication is enabled. Copy leaves the clipboard untouched when the request has none of them.
 
 ### 4. Apply Cookie Change
 *   **Apply Cookie Change** – `Ctrl+Shift+X` (in a message editor): merges the response's `Set-Cookie` values into the request's `Cookie` header.
 
-Hotkeys work inside HTTP message editors.
+### 5. Hotkeys
+**BurpHelper** suite tab → **Hotkeys**: every capture (Component, Full, Studio, Legacy), both PCopy actions, Copy/Paste Authentication and Apply Cookie Change can have its own hotkey. Click a box and press the combination; **Clear** removes it, **Restore defaults** brings back the ones named above (the others have none). Changes apply at once, show in the context menu and are kept per user, for all projects.
+*   A hotkey must include `Ctrl`: Burp accepts others such as `F8` or `Alt+Q` but never fires them.
+*   The status next to each box turns red when Burp or another extension already uses the combination, so it does not work.
+*   Hotkeys work inside HTTP message editors; Studio and PCopy also on the rows selected in a table (Proxy history, Organizer, …). On the **Render** tab, click in the request pane first: the rendered page takes no keyboard focus, so Burp fires no hotkey from it.
 
 ---
 

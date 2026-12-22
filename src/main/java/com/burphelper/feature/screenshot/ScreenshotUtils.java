@@ -4,7 +4,6 @@ import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ComponentEvent;
-import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import com.burphelper.feature.screenshot.studio.StudioDialog;
 import java.util.Optional;
@@ -105,10 +104,11 @@ public class ScreenshotUtils {
      * Opens the Studio on this message, with the rendered page when the event came from an editor whose
      * response is on the Render tab.
      *
-     * @param rr null when Burp passed no message (menu opened on the Render tab)
+     * @param rr     null when Burp passed no message (menu opened on the Render tab)
+     * @param editor the message editor the event came from; empty for a message selected in a table
      */
-    public void openStudio(ContextMenuEvent event, HttpRequestResponse rr) {
-        boolean fromEditor = rr == null || event.messageEditorRequestResponse().isPresent();
+    public void openStudio(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor, HttpRequestResponse rr) {
+        boolean fromEditor = rr == null || editor.isPresent();
         Component split = fromEditor ? findSplitViewer(event) : null;
         RenderedPage.capture(ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE),
                 page -> openStudio(split, rr, page));

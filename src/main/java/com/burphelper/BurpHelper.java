@@ -15,11 +15,11 @@ public class BurpHelper implements BurpExtension {
         api.logging().logToOutput("Copyright @nquangit v1.0 - Forked from @toancse");
         
         ContextMenu contextMenu = new ContextMenu(api);
-        contextMenu.registerHotkey();
+        contextMenu.registerHotkeys();
         
         api.userInterface().registerContextMenuItemsProvider(contextMenu);
         
-        UserInterface ui = new UserInterface(api);
+        UserInterface ui = new UserInterface(api, contextMenu.hotkeys());
         api.userInterface().registerSuiteTab("BurpHelper", ui.getUI());
     }
 }

@@ -39,6 +39,7 @@ public class ContextMenu implements ContextMenuItemsProvider {
         this.excelCopyMenuActionHandler = new ExcelCopyMenuActionHandler(api);
         this.legacyScreenshotMenuActionHandler = new LegacyScreenshotMenuActionHandler(api);
         this.screenshotUtils = new ScreenshotUtils(api);
+        this.screenshotUtils.trackShownMessages();
         this.authenticationCopyActionMenuHandler = new AuthenticationCopyPasteActionMenuHandler(api);
         this.applyCookieChangeActionMenuHandler = new ApplyCookieChangeActionMenuHandler(api);
     }

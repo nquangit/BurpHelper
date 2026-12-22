@@ -381,7 +381,7 @@ public class StudioDialog {
         HttpRequestResponse edited = HttpRequestResponse.httpRequestResponse(requestEditor.getRequest(),
                 responseText == null ? null : responseEditor.getResponse());
         String target = MessageTransformer.transformTarget(targetOf(service), profile);
-        new RebuiltCapture(api, screenshots).capture(edited, true, image -> {
+        new RebuiltCapture(api, screenshots).capture(edited, true, null, null, null, image -> {
             if (image == null) {
                 JOptionPane.showMessageDialog(dialog, "Capture failed, see the extension's Errors tab.", "Screenshot Studio",
                         JOptionPane.ERROR_MESSAGE);

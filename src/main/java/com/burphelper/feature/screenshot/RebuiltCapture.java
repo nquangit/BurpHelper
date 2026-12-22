@@ -22,6 +22,8 @@ public final class RebuiltCapture {
     private static final int MAX_HEIGHT = 12_000;
     private static final int MIN_HEIGHT = 200;
     private static final int SETTLE_MS = 150;
+    /** Stop waiting for the tabs to be ready after this long. */
+    private static final int READY_TIMEOUT_MS = 10_000;
 
     private final MontoyaApi api;
     private final ScreenshotUtils screenshots;
@@ -35,8 +37,13 @@ public final class RebuiltCapture {
      * @param textOnly true: the same image as for false, cut down to each side's text area (line
      *                 numbers and text, no tabs or search bar), side by side (Full, Studio);
      *                 false: the editors with their tabs and search bar, as Burp shows them (Component).
+     * @param requestTab  title of the tab to show (Pretty, Raw, ...); null for the editor's default
+     * @param responseTab same for the response
+     * @param page        the rendered page when responseTab is Render, else null
+     * @param done        gets null when the capture failed
      */
-    public void capture(HttpRequestResponse rr, boolean textOnly, Consumer<BufferedImage> done) {
+    public void capture(HttpRequestResponse rr, boolean textOnly, String requestTab, String responseTab,
+                        BufferedImage page, Consumer<BufferedImage> done) {
         HttpRequestEditor reqEditor = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         reqEditor.setRequest(rr.request());
         List<Component> editors = new ArrayList<>();
@@ -65,21 +72,42 @@ public final class RebuiltCapture {
         // Burp lays its editors out only once they are showing, so the window is shown: screen-sized,
         // but far off screen, fully transparent and never focused, so the user does not see it.
         window.setFocusableWindowState(false);
-        window.setBounds(-30_000, -30_000, screen.width, screen.height);
+        // The page keeps its own width; the request gets the rest of the screen, at least a third of it.
+        int width = page == null ? screen.width : Math.max(screen.width, page.getWidth() + screen.width / 3);
+        int divider = page == null || split == null ? width / 2 : width - page.getWidth() - split.getDividerSize();
+        window.setBounds(-30_000, -30_000, width, screen.height);
         try {
             window.setOpacity(0f);
         } catch (UnsupportedOperationException | IllegalComponentStateException ignored) {
             // Off screen is enough where translucency is not supported.
         }
         window.setVisible(true);
-        layout(window, split, screen.width);
+        layout(window, split, divider);
 
         Component shot = content;
         JSplitPane splitPane = split;
         // Burp fills and lays out its editors on the event queue; capture once that work has run.
-        Timer settle = new Timer(SETTLE_MS, e -> {
+        long deadline = System.currentTimeMillis() + READY_TIMEOUT_MS;
+        Timer settle = new Timer(SETTLE_MS, null);
+        settle.addActionListener(e -> {
+            // Burp loads the message on its own time and goes back to its default tab when done, so the
+            // tabs are checked on every tick, and count only once they were still selected on the next one.
+            boolean ready = tabShown(editors.get(0), requestTab);
+            if (editors.size() == 2) {
+                ready &= tabShown(editors.get(1), responseTab);
+            }
+            if (!ready && System.currentTimeMillis() < deadline) {
+                return;
+            }
+            settle.stop();
             try {
-                BufferedImage image = captureEditors(window, splitPane, shot, editors, screen);
+                if (!ready) {
+                    throw new IllegalStateException("Burp did not show the " + requestTab + " / " + responseTab + " tabs in time");
+                }
+                if (page != null && editors.size() == 2) {
+                    showPage(editors.get(1), page);
+                }
+                BufferedImage image = captureEditors(window, splitPane, shot, editors, divider);
                 done.accept(textOnly ? cropToText(image, shot, editors) : image);
             } catch (RuntimeException ex) {
                 api.logging().logToError("Screenshot: capture from rebuilt editors failed: " + ex, ex);
@@ -88,8 +116,46 @@ public final class RebuiltCapture {
                 window.dispose();
             }
         });
-        settle.setRepeats(false);
         settle.start();
+    }
+
+    /** True when the editor already has this tab selected (or has no such tab); otherwise selects it. */
+    private static boolean tabShown(Component editor, String title) {
+        JTabbedPane tabs = title == null ? null : ComponentFinder.messageTabs(editor);
+        int index = tabs == null ? -1 : tabs.indexOfTab(title);
+        if (index < 0) {
+            return true;
+        }
+        if (index == tabs.getSelectedIndex()) {
+            // Burp swaps the view a moment after the tab; Render never gets one here (see showPage).
+            Component view = ComponentFinder.getComponentByName(editor, Constants.TAB_VIEW_PREFIX + title);
+            return view == null || view.isVisible() || Constants.RENDER_TAB.equals(title);
+        }
+        tabs.setSelectedIndex(index);
+        return false;
+    }
+
+    /**
+     * Burp does not draw the Render tab of an editor made by an extension, so the page the user sees
+     * takes the place of the text that editor still shows.
+     */
+    private static void showPage(Component editor, BufferedImage page) {
+        Component text = ComponentFinder.findVisible(editor, RebuiltCapture::isTabView);
+        if (!(text instanceof Container view)) {
+            throw new IllegalStateException("no view for the rendered page in Burp's response editor");
+        }
+        JLabel label = new JLabel(new ImageIcon(page), SwingConstants.LEFT);
+        label.setVerticalAlignment(SwingConstants.TOP);
+        JScrollPane pane = new JScrollPane(label);
+        pane.setBorder(BorderFactory.createEmptyBorder());
+        view.removeAll();
+        view.setLayout(new BorderLayout());
+        view.add(pane, BorderLayout.CENTER);
+        view.validate();
+    }
+
+    private static boolean isTabView(Component c) {
+        return c instanceof JPanel && c.getName() != null && c.getName().startsWith(Constants.TAB_VIEW_PREFIX);
     }
 
     /** Cuts each editor's scroll pane (line numbers + text) out of the full editors image. */
@@ -112,7 +178,7 @@ public final class RebuiltCapture {
 
     /** Grows (or shrinks) the window so every editor shows all of its text, then paints the editors. */
     private BufferedImage captureEditors(JWindow window, JSplitPane split, Component content,
-                                         List<Component> editors, Rectangle screen) {
+                                         List<Component> editors, int divider) {
         int extra = Integer.MIN_VALUE;
         for (Component editor : editors) {
             Component area = textArea(editor);
@@ -123,8 +189,8 @@ public final class RebuiltCapture {
         }
         if (extra != Integer.MIN_VALUE) {
             int height = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, window.getHeight() + extra));
-            window.setSize(screen.width, height);
-            layout(window, split, screen.width);
+            window.setSize(window.getWidth(), height);
+            layout(window, split, divider);
         }
 
         BufferedImage image = ScreenshotUtils.paintToImage(content);
@@ -154,19 +220,19 @@ public final class RebuiltCapture {
         return image;
     }
 
-    private static void layout(JWindow window, JSplitPane split, int width) {
+    private static void layout(JWindow window, JSplitPane split, int divider) {
         window.validate();
         if (split != null) {
-            split.setDividerLocation(width / 2);
+            split.setDividerLocation(divider);
             window.validate();
         }
     }
 
     private Component textArea(Component editor) {
-        Component area = ComponentFinder.findByNameRecursively(editor, Constants.SYNTAX_TEXT_AREA);
+        Component area = ComponentFinder.shownContent(editor);
         if (area == null) {
             // Burp internals may change between versions; the whole editor is the fallback.
-            api.logging().logToError("Screenshot: '" + Constants.SYNTAX_TEXT_AREA + "' not found, capturing the whole editor.");
+            api.logging().logToError("Screenshot: no text or scrolled content found in the selected tab, capturing the whole editor.");
             return editor;
         }
         return area;

@@ -10,6 +10,11 @@ public final class Constants {
     public static final String REQUESTS_PANE = "rrvRequestsPane";
     public static final String RESPONSE_PANE = "rrvResponsePane";
     public static final String SYNTAX_TEXT_AREA = "syntaxTextArea";
+    public static final String MESSAGE_TABS = "messageAnalyserTabbedPane";
+    public static final String RENDER_TAB = "Render";
+    /** The view of a tab is named after its title: messageEditorPretty, messageEditorRender, ... */
+    public static final String TAB_VIEW_PREFIX = "messageEditor";
+    public static final String REPEATER_TAB = "repeaterTabPanel";
 
     public static final int TOOLBAR_WIDTH = 140;
     public static final float STROKE_WIDTH = 3f;

@@ -18,4 +18,32 @@ public class ScreenshotUtilsTest extends TestCase {
         assertEquals("a   b", ScreenshotUtils.expandTabs("a\tb", 4));
         assertEquals("plain", ScreenshotUtils.expandTabs("plain", 4));
     }
+
+    public void testHostHeaderStopsAtBody() {
+        assertEquals("a.example:8443", ScreenshotUtils.hostHeader("GET / HTTP/1.1\nhost: a.example:8443\n\nx"));
+        assertNull(ScreenshotUtils.hostHeader("POST / HTTP/1.1\r\nX: 1\r\n\r\nHost: body.example"));
+        assertNull(ScreenshotUtils.hostHeader(""));
+    }
+
+    public void testComparableIgnoresPrettyLayoutOnly() {
+        String raw = "POST / HTTP/1.1\r\nHost: a\r\n\r\n{\"k\":\"v\"}";
+        assertEquals(ShownMessages.comparable(raw), ShownMessages.comparable("POST / HTTP/1.1\nHost: a\n\n{\n  \"k\":\"v\"\n}"));
+        assertFalse(ShownMessages.comparable(raw).equals(ShownMessages.comparable(raw.replace("v", "w"))));
+    }
+
+    public void testShownContentFollowsTheSelectedTab() {
+        javax.swing.JTextArea pretty = new javax.swing.JTextArea();
+        pretty.setName(Constants.SYNTAX_TEXT_AREA);
+        javax.swing.JPanel prettyCard = new javax.swing.JPanel();
+        prettyCard.add(new javax.swing.JScrollPane(pretty));
+        javax.swing.JLabel page = new javax.swing.JLabel();
+        javax.swing.JPanel renderCard = new javax.swing.JPanel();
+        renderCard.add(new javax.swing.JScrollPane(page));
+        javax.swing.JPanel editor = new javax.swing.JPanel();
+        editor.add(prettyCard);
+        editor.add(renderCard);
+        assertSame(pretty, ComponentFinder.shownContent(editor));
+        prettyCard.setVisible(false);
+        assertSame(page, ComponentFinder.shownContent(editor));
+    }
 }

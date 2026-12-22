@@ -18,8 +18,9 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
 import java.util.List;
+import javax.swing.Icon;
+import javax.swing.JLabel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -28,97 +29,156 @@ import javax.swing.text.JTextComponent;
 
 public class ScreenshotUtils {
     private final MontoyaApi api;
-    private final List<BufferedImage> imageBuffer = new ArrayList<>();
+    private final ShownMessages shownMessages = new ShownMessages();
 
     public ScreenshotUtils(MontoyaApi api) {
         this.api = api;
     }
 
-    public void handleNormalScreenshot(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor) {
-        if (captureRebuilt(editor, false)) {
-            return;
-        }
-        clearImageBuffer();
-        try {
-            Component targetComponent = findSplitViewer(event);
-            if (targetComponent == null) {
-                return;
-            }
+    /** Must be called once, before messages are shown, for captures on the Render tab to know their message. */
+    public void trackShownMessages() {
+        api.userInterface().registerHttpResponseEditorProvider(shownMessages);
+    }
 
-            BufferedImage image = captureComponent(targetComponent);
-            if (image != null) {
-                launchAnnotationEditor(image);
-            }
-        } catch (Exception ex) {
-            api.logging().logToError("Error in handleNormalScreenshot: " + ex.toString(), ex);
-            clearImageBuffer();
-        }
+    public void handleNormalScreenshot(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor) {
+        capture(event, editor, false);
     }
 
     public void handleFullScreenshot(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor) {
-        if (captureRebuilt(editor, true)) {
-            return;
-        }
-        clearImageBuffer();
-        try {
-            Component targetComponent = findSplitViewer(event);
-            if (targetComponent == null) {
-                return;
-            }
-
-            Component reqComp = ComponentFinder.findByNameRecursively(targetComponent, Constants.REQUESTS_PANE);
-            Component resComp = ComponentFinder.findByNameRecursively(targetComponent, Constants.RESPONSE_PANE);
-
-            if (reqComp == null || resComp == null) {
-                api.logging().logToError("Full Screenshot: Could not find Request or Response panes within the target split pane.");
-                return;
-            }
-
-            Component syntaxTextAreaReq = ComponentFinder.findByNameRecursively(reqComp, Constants.SYNTAX_TEXT_AREA);
-            Component syntaxTextAreaRes = ComponentFinder.findByNameRecursively(resComp, Constants.SYNTAX_TEXT_AREA);
-            if (syntaxTextAreaReq == null || syntaxTextAreaRes == null) {
-                api.logging().logToError(String.format(
-                        "Full Screenshot: Could not find syntaxTextArea in Req (%s found) or Res (%s found). Cannot take screenshot.",
-                        syntaxTextAreaReq != null, syntaxTextAreaRes != null));
-                return;
-            }
-
-            captureComponentToBuffer(syntaxTextAreaReq);
-            captureComponentToBuffer(syntaxTextAreaRes);
-
-            BufferedImage combinedImage = combineImagesHorizontally();
-            HttpService service = editor.map(e -> e.requestResponse().request().httpService()).orElse(null);
-            if (combinedImage != null && service != null) {
-                combinedImage = addTargetBar(combinedImage, StudioDialog.targetOf(service));
-            }
-            if (combinedImage != null) {
-                launchAnnotationEditor(combinedImage);
-            } else {
-                api.logging().logToError("Full Screenshot: Screenshot failed - combined image was null.");
-            }
-        } catch (Exception ex) {
-            api.logging().logToError("Error in handleFullScreenshot: " + ex.toString(), ex);
-            clearImageBuffer();
-        }
+        capture(event, editor, true);
     }
 
     /**
-     * Captures the message of the editor the user acted on from fresh editors in a hidden screen-wide
-     * window (see RebuiltCapture), with the Target line. False when there is no message to rebuild:
-     * the caller then captures the panes on screen.
+     * Captures the message from fresh editors in a hidden screen-wide window (see RebuiltCapture), on
+     * the tabs selected on screen and with the Target line. Without a message, or when that fails, it
+     * captures the panes on screen instead, with the Target line too.
      */
-    private boolean captureRebuilt(Optional<MessageEditorHttpRequestResponse> editor, boolean textOnly) {
+    private void capture(ComponentEvent event, Optional<MessageEditorHttpRequestResponse> editor, boolean textOnly) {
+        Component split = findSplitViewer(event);
+        Component reqPane = ComponentFinder.getComponentByName(split, Constants.REQUESTS_PANE);
+        Component resPane = ComponentFinder.getComponentByName(split, Constants.RESPONSE_PANE);
+        String requestText = requestText(reqPane);
+
         HttpRequestResponse rr = editor.map(MessageEditorHttpRequestResponse::requestResponse).orElse(null);
-        if (rr == null || rr.request() == null) {
-            return false;
-        }
-        String target = rr.request().httpService() == null ? null : StudioDialog.targetOf(rr.request().httpService());
-        new RebuiltCapture(api, this).capture(rr, textOnly, image -> {
-            if (image != null) {
-                launchAnnotationEditor(target == null ? image : addTargetBar(image, target));
+        HttpService service = rr == null || rr.request() == null ? null : rr.request().httpService();
+        if (rr == null) {
+            // Burp passes no message for the Render tab.
+            List<HttpRequestResponse> shown = shownMessages.withRequestText(requestText);
+            if (!shown.isEmpty()) {
+                service = shown.get(0).request().httpService();
+                // Panes with the same request but another response: which one this is cannot be told.
+                rr = sameMessages(shown) ? shown.get(0) : null;
             }
-        });
-        return true;
+        }
+        String target = service != null ? StudioDialog.targetOf(service) : targetOnScreen(split, requestText);
+        if (target == null) {
+            api.logging().logToError("Screenshot: no target found for this message, the Target line is left out.");
+        }
+
+        if (rr == null || rr.request() == null) {
+            captureShown(split, reqPane, resPane, textOnly, target);
+            return;
+        }
+        String responseTab = ComponentFinder.selectedTab(resPane);
+        BufferedImage page = null;
+        if (Constants.RENDER_TAB.equals(responseTab)) {
+            page = renderedPage(resPane);
+            if (page == null) {
+                responseTab = null; // still rendering: Burp shows the text until the page is ready
+            }
+        }
+        new RebuiltCapture(api, this).capture(rr, textOnly, ComponentFinder.selectedTab(reqPane), responseTab, page,
+                image -> {
+                    if (image != null) {
+                        annotate(image, target);
+                    } else {
+                        captureShown(split, reqPane, resPane, textOnly, target);
+                    }
+                });
+    }
+
+    /** The whole page on the Render tab (Burp shows it as the icon of a label), or null while it is not there yet. */
+    private static BufferedImage renderedPage(Component resPane) {
+        Component view = ComponentFinder.getComponentByName(resPane, Constants.TAB_VIEW_PREFIX + Constants.RENDER_TAB);
+        if (!(ComponentFinder.shownContent(view) instanceof Component content)
+                || !(ComponentFinder.findVisible(content, c -> c instanceof JLabel l && l.getIcon() != null) instanceof JLabel label)) {
+            return null;
+        }
+        Icon icon = label.getIcon();
+        if (icon.getIconWidth() <= 0 || icon.getIconHeight() <= 0) {
+            return null;
+        }
+        BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, image.getWidth(), image.getHeight());
+            icon.paintIcon(label, g, 0, 0);
+        } finally {
+            g.dispose();
+        }
+        return image;
+    }
+
+    /** Captures the panes as they are on screen. */
+    private void captureShown(Component split, Component reqPane, Component resPane, boolean textOnly, String target) {
+        try {
+            if (split == null) {
+                return; // findSplitViewer logged it
+            }
+            BufferedImage image;
+            if (textOnly) {
+                BufferedImage left = captureComponent(ComponentFinder.shownContent(reqPane));
+                BufferedImage right = captureComponent(ComponentFinder.shownContent(resPane));
+                image = left == null ? right : right == null ? left : combineHorizontally(left, right);
+            } else {
+                image = captureComponent(split);
+            }
+            if (image == null) {
+                api.logging().logToError("Screenshot: nothing to capture in the request/response panes.");
+                return;
+            }
+            annotate(image, target);
+        } catch (RuntimeException ex) {
+            api.logging().logToError("Screenshot failed: " + ex, ex);
+        }
+    }
+
+    private void annotate(BufferedImage image, String target) {
+        new AnnotationEditor(api, target == null ? image : addTargetBar(image, target)).launch();
+    }
+
+    private static boolean sameMessages(List<HttpRequestResponse> messages) {
+        return messages.stream().map(ScreenshotUtils::bytesOf).distinct().count() == 1;
+    }
+
+    /** Request and response as one comparable string. */
+    private static String bytesOf(HttpRequestResponse rr) {
+        return rr.request() + "\0" + rr.response();
+    }
+
+    private static String requestText(Component reqPane) {
+        return ComponentFinder.shownContent(reqPane) instanceof JTextComponent text ? text.getText() : "";
+    }
+
+    /** Repeater's own "Target: ..." label, else the Host header (no scheme: it is not known then). */
+    private static String targetOnScreen(Component split, String requestText) {
+        Component label = ComponentFinder.findVisible(ComponentFinder.findAncestorNamed(split, Constants.REPEATER_TAB),
+                c -> c instanceof JLabel l && l.getText() != null && l.getText().startsWith("Target: ") && l.getText().contains("://"));
+        return label instanceof JLabel l ? l.getText().substring("Target: ".length()).trim() : hostHeader(requestText);
+    }
+
+    static String hostHeader(String request) {
+        for (String line : request.split("\\R")) {
+            if (line.isBlank()) {
+                return null;
+            }
+            if (line.regionMatches(true, 0, "Host:", 0, 5)) {
+                String host = line.substring(5).trim();
+                return host.isEmpty() ? null : host;
+            }
+        }
+        return null;
     }
 
     /** Full screen of the monitor the component is on, minus the taskbar. */
@@ -379,69 +439,5 @@ public class ScreenshotUtils {
             g.dispose();
         }
         return out;
-    }
-
-    private void captureComponentToBuffer(Component component) {
-        BufferedImage image = captureComponent(component);
-        if (image != null) {
-            imageBuffer.add(image);
-            api.logging().logToOutput(String.format(
-                    "Captured component screenshot for buffer (size: %dx%d). Buffer size: %d",
-                    image.getWidth(), image.getHeight(), imageBuffer.size()));
-        }
-    }
-
-    private void clearImageBuffer() {
-        imageBuffer.clear();
-    }
-
-    private BufferedImage combineImagesHorizontally() {
-        try {
-            if (imageBuffer.isEmpty()) {
-                return null;
-            }
-            if (imageBuffer.size() == 1) {
-                BufferedImage singleImage = imageBuffer.get(0);
-                clearImageBuffer();
-                return singleImage;
-            }
-
-            BufferedImage bf1 = imageBuffer.get(0);
-            BufferedImage bf2 = imageBuffer.get(1);
-            if (bf1 == null || bf2 == null) {
-                api.logging().logToError("One or both images in buffer are null. Cannot combine.");
-                clearImageBuffer();
-                return null;
-            }
-
-            int totalWidth = bf1.getWidth() + bf2.getWidth() + Constants.BORDER_THICKNESS;
-            int maxHeight = Math.max(bf1.getHeight(), bf2.getHeight());
-            if (totalWidth <= 0 || maxHeight <= 0) {
-                api.logging().logToError(String.format(
-                        "Combined image size is invalid (width: %d, height: %d). Cannot combine.",
-                        totalWidth, maxHeight));
-                clearImageBuffer();
-                return null;
-            }
-
-            BufferedImage combined = combineHorizontally(bf1, bf2);
-
-            api.logging().logToOutput(String.format("Images combined successfully (size: %dx%d).", totalWidth, maxHeight));
-            clearImageBuffer();
-            return combined;
-
-        } catch (IndexOutOfBoundsException e) {
-            api.logging().logToError("Index Out Of Bounds error when accessing images buffer: " + e.getMessage(), e);
-            clearImageBuffer();
-            return null;
-        } catch (Exception e) {
-            api.logging().logToError("Error in combineImagesHorizontally: " + e.toString(), e);
-            clearImageBuffer();
-            return null;
-        }
-    }
-
-    private void launchAnnotationEditor(BufferedImage image) {
-        new AnnotationEditor(api, image).launch();
     }
 }

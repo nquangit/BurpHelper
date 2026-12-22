@@ -7,7 +7,10 @@ import java.awt.Point;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 import javax.swing.JRootPane;
+import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.SwingUtilities;
 
 public class ComponentFinder {
@@ -63,6 +66,45 @@ public class ComponentFinder {
             }
         }
         return null;
+    }
+
+    /** First match that is not in a hidden part of the tree (Burp keeps the views of unselected tabs as hidden cards). */
+    static Component findVisible(Component parent, Predicate<Component> wanted) {
+        if (parent == null || !parent.isVisible()) {
+            return null;
+        }
+        if (wanted.test(parent)) {
+            return parent;
+        }
+        if (parent instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                Component found = findVisible(child, wanted);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** What the editor's selected tab shows: the text area, else the scrolled content (Render, Hex); null when neither. */
+    static Component shownContent(Component editor) {
+        Component text = findVisible(editor, c -> Constants.SYNTAX_TEXT_AREA.equals(c.getName()));
+        if (text != null) {
+            return text;
+        }
+        return findVisible(editor, c -> c instanceof JScrollPane) instanceof JScrollPane pane ? pane.getViewport().getView() : null;
+    }
+
+    /** The Pretty/Raw/Hex/Render tabs of a message editor, or null. */
+    static JTabbedPane messageTabs(Component editor) {
+        return getComponentByName(editor, Constants.MESSAGE_TABS) instanceof JTabbedPane tabs ? tabs : null;
+    }
+
+    /** Title of the editor's selected tab, or null. */
+    static String selectedTab(Component editor) {
+        JTabbedPane tabs = messageTabs(editor);
+        return tabs == null || tabs.getSelectedIndex() < 0 ? null : tabs.getTitleAt(tabs.getSelectedIndex());
     }
 
     public static List<Component> findAllComponentsByName(Component parent, String name) {

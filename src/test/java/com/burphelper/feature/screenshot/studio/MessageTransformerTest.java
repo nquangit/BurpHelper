@@ -159,6 +159,26 @@ public class MessageTransformerTest extends TestCase {
         assertEquals(4, result.omittedTerms());
     }
 
+    public void testRemoveCutsWithoutAMarkerAndDropsLinesLeftEmpty() {
+        Profile profile = Profile.defaults();
+        profile.removeTerms.add("X-Trace-Id: 1");
+        profile.removeTerms.add("\"debug\":true,");
+        profile.removeTerms.add("}");
+        profile.removeTerms.add("  ");
+        profile.removeRequestTerms.add("; csrftoken=abc");
+        profile.omitTerms.add("s=1");
+        String text = "GET / HTTP/1.1\r\nX-Trace-Id: 1\r\nCookie: s=1; csrftoken=abc\r\n\r\n{\"debug\":true,\"a\":  {}}";
+
+        MessageTransformer.Result request = MessageTransformer.transform(text, profile, Side.REQUEST, List.of());
+
+        assertEquals("GET / HTTP/1.1\r\nCookie: [...]\r\n\r\n{\"a\":  {}}", request.text());
+        assertEquals(3, request.removedTerms());
+        assertEquals(1, request.omittedTerms());
+        assertEquals("GET / HTTP/1.1\r\nCookie: [...]; csrftoken=abc\r\n\r\n{\"a\":  {}}",
+                MessageTransformer.transform(text, profile, Side.RESPONSE, List.of()).text());
+        assertFalse(profile.toJson().toString().contains("csrftoken"));
+    }
+
     public void testOmitInJsonBodyCollapsesWholeLinesAndMarksInlineCuts() {
         Profile profile = Profile.defaults();
         profile.omitTerms.add("  \"token\": \"abc\",");

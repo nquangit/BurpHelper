@@ -19,6 +19,7 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.AbstractDocument;
+import javax.swing.text.DefaultCaret;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -55,6 +56,7 @@ public class StudioDialog {
     private final LongLines longLines = new LongLines();
     private final TermBoxes omitTerms;
     private final TermBoxes maskTerms;
+    private final TermBoxes removeTerms;
     private final JTextField requestLines = new JTextField();
     private final JTextField responseLines = new JTextField();
     private final JLabel summary = new JLabel(" ");
@@ -88,6 +90,7 @@ public class StudioDialog {
         onChange(responseLines, this::schedule);
         omitTerms = new TermBoxes();
         maskTerms = new TermBoxes();
+        removeTerms = new TermBoxes();
         onChange(maskText, () -> {
             profile.maskText = maskText.getText();
             schedule();
@@ -208,6 +211,9 @@ public class StudioDialog {
         tab.add(Box.createVerticalStrut(GAP * 2));
         tab.add(heading("Mask text", "Paste exactly what to hide; every occurrence is replaced with the mask text. Each line is matched on its own."));
         tab.add(maskTerms.tabs);
+        tab.add(Box.createVerticalStrut(GAP * 2));
+        tab.add(heading("Remove text", "Paste exactly what to delete; every occurrence disappears without a marker, and lines left empty disappear too. Each line is matched on its own; lines with only punctuation, such as '},', are ignored."));
+        tab.add(removeTerms.tabs);
         tab.add(Box.createVerticalStrut(GAP));
         tab.add(note("Typed text is not saved: it often holds real tokens. A very long line is shown as a short [pasted #N: ...] label; the full text is used."));
         return tab;
@@ -344,6 +350,7 @@ public class StudioDialog {
         maskText.setText(profile.maskText);
         omitTerms.clear();
         maskTerms.clear();
+        removeTerms.clear();
         longLines.clear();
         requestLines.setText("");
         responseLines.setText("");
@@ -362,6 +369,7 @@ public class StudioDialog {
         }
         omitTerms.read(profile.omitTerms, profile.omitRequestTerms, profile.omitResponseTerms);
         maskTerms.read(profile.maskTerms, profile.maskRequestTerms, profile.maskResponseTerms);
+        removeTerms.read(profile.removeTerms, profile.removeRequestTerms, profile.removeResponseTerms);
 
         List<String> errors = new ArrayList<>();
         MessageTransformer.Result req = MessageTransformer.transform(requestText, profile, Side.REQUEST,
@@ -385,9 +393,9 @@ public class StudioDialog {
                 errors.add("The rendered page is a picture: hiding and masking do NOT change it");
             }
             if (!showPage.isSelected()) {
-                warnStillShown(errors, profile.omitRequestTerms, profile.maskRequestTerms, "request", res.text(), "response");
+                warnStillShown(errors, hidden(profile.omitRequestTerms, profile.removeRequestTerms), profile.maskRequestTerms, "request", res.text(), "response");
             }
-            warnStillShown(errors, profile.omitResponseTerms, profile.maskResponseTerms, "response", req.text(), "request");
+            warnStillShown(errors, hidden(profile.omitResponseTerms, profile.removeResponseTerms), profile.maskResponseTerms, "response", req.text(), "request");
         }
 
         int ruleMatches = 0;
@@ -397,10 +405,17 @@ public class StudioDialog {
             ruleCounts.get(i).setText(profile.rules.get(i).enabled ? n + (n == 1 ? " match" : " matches") : "");
         }
         int omitted = req.omittedTerms() + (res == null ? 0 : res.omittedTerms());
+        int removed = req.removedTerms() + (res == null ? 0 : res.removedTerms());
         int masked = req.maskedTerms() + (res == null ? 0 : res.maskedTerms());
-        summary.setText("Omitted " + omitted + " · masked " + masked + " typed text(s) · rule matches: " + ruleMatches);
+        summary.setText("Omitted " + omitted + " · removed " + removed + " · masked " + masked + " typed text(s) · rule matches: " + ruleMatches);
         problems.setText(errors.isEmpty() ? " " : String.join(" | ", errors));
         config.setStudioProfileJson(profile.toJson().toString());
+    }
+
+    private static List<String> hidden(List<String> omitted, List<String> removed) {
+        List<String> all = new ArrayList<>(omitted);
+        all.addAll(removed);
+        return all;
     }
 
     private static void warnStillShown(List<String> problems, List<String> omitted, List<String> masked, String side,
@@ -542,7 +557,10 @@ public class StudioDialog {
 
     /** Wrapped hint text. Burp disables HTML in labels, so a read-only text area does the wrapping. */
     private static JComponent note(String text) {
-        JTextArea t = new JTextArea(text);
+        JTextArea t = new JTextArea();
+        // Else the caret at the end of the last hint scrolls the tab down when it opens.
+        ((DefaultCaret) t.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        t.setText(text);
         t.setEditable(false);
         t.setFocusable(false);
         t.setLineWrap(true);

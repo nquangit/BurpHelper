@@ -28,6 +28,10 @@ public class Profile {
     public final List<String> omitResponseTerms = new ArrayList<>();
     public final List<String> maskRequestTerms = new ArrayList<>();
     public final List<String> maskResponseTerms = new ArrayList<>();
+    // Cut out like the omit terms, but without leaving a marker.
+    public final List<String> removeTerms = new ArrayList<>();
+    public final List<String> removeRequestTerms = new ArrayList<>();
+    public final List<String> removeResponseTerms = new ArrayList<>();
 
     public Profile() {
         rules.addAll(presets());

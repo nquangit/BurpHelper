@@ -18,6 +18,7 @@ import com.burphelper.feature.screenshot.ScreenshotUtils;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.AbstractDocument;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -51,13 +52,17 @@ public class StudioDialog {
     private JDialog dialog;
     private final JTabbedPane tabs = new JTabbedPane();
     private final JTextField maskText = new JTextField();
-    private final JTextArea omitTerms = new JTextArea(10, 20);
-    private final JTextArea maskTerms = new JTextArea(10, 20);
+    private final LongLines longLines = new LongLines();
+    private final TermBoxes omitTerms;
+    private final TermBoxes maskTerms;
     private final JTextField requestLines = new JTextField();
     private final JTextField responseLines = new JTextField();
     private final JLabel summary = new JLabel(" ");
     private final JLabel problems = new JLabel(" ");
     private final List<JLabel> ruleCounts = new ArrayList<>();
+    /** What the preview editors hold, to reload only the one that changed. */
+    private String shownRequest;
+    private String shownResponse;
     private final Timer refresh = new Timer(200, e -> render());
 
     /**
@@ -81,8 +86,8 @@ public class StudioDialog {
         refresh.setRepeats(false);
         onChange(requestLines, this::schedule);
         onChange(responseLines, this::schedule);
-        onChange(omitTerms, this::schedule);
-        onChange(maskTerms, this::schedule);
+        omitTerms = new TermBoxes();
+        maskTerms = new TermBoxes();
         onChange(maskText, () -> {
             profile.maskText = maskText.getText();
             schedule();
@@ -199,12 +204,12 @@ public class StudioDialog {
     private JPanel buildQuickTab() {
         JPanel tab = column();
         tab.add(heading("Omit text", "Paste exactly what to remove; every occurrence is cut and marked [...]. Each line is matched on its own; lines left empty become one '... [N lines omitted] ...' line."));
-        tab.add(areaScroll(omitTerms));
+        tab.add(omitTerms.tabs);
         tab.add(Box.createVerticalStrut(GAP * 2));
         tab.add(heading("Mask text", "Paste exactly what to hide; every occurrence is replaced with the mask text. Each line is matched on its own."));
-        tab.add(areaScroll(maskTerms));
+        tab.add(maskTerms.tabs);
         tab.add(Box.createVerticalStrut(GAP));
-        tab.add(note("Typed text is not saved: it often holds real tokens."));
+        tab.add(note("Typed text is not saved: it often holds real tokens. A very long line is shown as a short [pasted #N: ...] label; the full text is used."));
         return tab;
     }
 
@@ -337,8 +342,9 @@ public class StudioDialog {
     private void resetAll() {
         profile = Profile.defaults();
         maskText.setText(profile.maskText);
-        omitTerms.setText("");
-        maskTerms.setText("");
+        omitTerms.clear();
+        maskTerms.clear();
+        longLines.clear();
         requestLines.setText("");
         responseLines.setText("");
         rebuildTabs();
@@ -354,24 +360,34 @@ public class StudioDialog {
         if (requestEditor == null) {
             return;
         }
-        setTerms(profile.omitTerms, omitTerms.getText());
-        setTerms(profile.maskTerms, maskTerms.getText());
+        omitTerms.read(profile.omitTerms, profile.omitRequestTerms, profile.omitResponseTerms);
+        maskTerms.read(profile.maskTerms, profile.maskRequestTerms, profile.maskResponseTerms);
 
         List<String> errors = new ArrayList<>();
         MessageTransformer.Result req = MessageTransformer.transform(requestText, profile, Side.REQUEST,
                 ranges(requestLines, "Request lines", errors));
-        requestEditor.setRequest(HttpRequest.httpRequest(service, latin1(req.text())));
+        if (!req.text().equals(shownRequest)) {
+            requestEditor.setRequest(HttpRequest.httpRequest(service, latin1(req.text())));
+            shownRequest = req.text();
+        }
         errors.addAll(req.errors());
 
         MessageTransformer.Result res = null;
         if (responseText != null) {
             res = MessageTransformer.transform(responseText, profile, Side.RESPONSE,
                     ranges(responseLines, "Response lines", errors));
-            responseEditor.setResponse(HttpResponse.httpResponse(latin1(res.text())));
+            if (!res.text().equals(shownResponse)) {
+                responseEditor.setResponse(HttpResponse.httpResponse(latin1(res.text())));
+                shownResponse = res.text();
+            }
             errors.addAll(res.errors());
             if (showPage.isSelected() && !res.text().equals(responseText)) {
                 errors.add("The rendered page is a picture: hiding and masking do NOT change it");
             }
+            if (!showPage.isSelected()) {
+                warnStillShown(errors, profile.omitRequestTerms, profile.maskRequestTerms, "request", res.text(), "response");
+            }
+            warnStillShown(errors, profile.omitResponseTerms, profile.maskResponseTerms, "response", req.text(), "request");
         }
 
         int ruleMatches = 0;
@@ -385,6 +401,14 @@ public class StudioDialog {
         summary.setText("Omitted " + omitted + " · masked " + masked + " typed text(s) · rule matches: " + ruleMatches);
         problems.setText(errors.isEmpty() ? " " : String.join(" | ", errors));
         config.setStudioProfileJson(profile.toJson().toString());
+    }
+
+    private static void warnStillShown(List<String> problems, List<String> omitted, List<String> masked, String side,
+                                       String otherText, String otherSide) {
+        int n = MessageTransformer.stillShown(omitted, masked, otherText);
+        if (n > 0) {
+            problems.add(n + " text(s) hidden only in the " + side + " still show in the " + otherSide);
+        }
     }
 
     /** Text areas hold Unicode; the message is seen as ISO-8859-1 chars, so convert typed text the same way. */
@@ -438,6 +462,48 @@ public class StudioDialog {
 
     private static ByteArray latin1(String text) {
         return ByteArray.byteArray(text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    /** The boxes of one Quick option: text for both sides, for the request only and for the response only. */
+    private final class TermBoxes {
+        private final JTextArea both = new JTextArea(10, 20);
+        private final JTextArea request = new JTextArea(10, 20);
+        private final JTextArea response = new JTextArea(10, 20);
+        final JTabbedPane tabs = new JTabbedPane();
+
+        TermBoxes() {
+            for (JTextArea area : List.of(both, request, response)) {
+                ((AbstractDocument) area.getDocument()).setDocumentFilter(longLines);
+                onChange(area, StudioDialog.this::schedule);
+            }
+            tabs.addTab("Both", areaScroll(both));
+            tabs.addTab("Request", areaScroll(request));
+            if (responseText != null) {
+                tabs.addTab("Response", areaScroll(response));
+            }
+            left(tabs);
+        }
+
+        void read(List<String> bothTerms, List<String> requestTerms, List<String> responseTerms) {
+            read(0, "Both", both, bothTerms);
+            read(1, "Request", request, requestTerms);
+            if (responseText != null) {
+                read(2, "Response", response, responseTerms);
+            }
+        }
+
+        /** The title counts the texts, so one on a tab out of sight is not forgotten. */
+        private void read(int tab, String title, JTextArea area, List<String> terms) {
+            setTerms(terms, longLines.expand(area.getText()));
+            long n = terms.stream().filter(t -> !t.isEmpty()).count();
+            tabs.setTitleAt(tab, n == 0 ? title : title + " (" + n + ")");
+        }
+
+        void clear() {
+            both.setText("");
+            request.setText("");
+            response.setText("");
+        }
     }
 
     // --- small layout helpers -------------------------------------------------------------

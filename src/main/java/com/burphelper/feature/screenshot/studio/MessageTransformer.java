@@ -32,8 +32,10 @@ public final class MessageTransformer {
         List<String> errors = new ArrayList<>();
         RegexState[] regexes = compileRegexes(profile, side, errors);
         List<OutputLine> output = new ArrayList<>();
-        List<String> omitTerms = terms(profile.omitTerms);
-        List<String> maskTerms = terms(profile.maskTerms);
+        List<String> omitTerms = terms(profile.omitTerms,
+                side == Side.REQUEST ? profile.omitRequestTerms : profile.omitResponseTerms);
+        List<String> maskTerms = terms(profile.maskTerms,
+                side == Side.REQUEST ? profile.maskRequestTerms : profile.maskResponseTerms);
         int omitted = 0;
         int masked = 0;
 
@@ -129,7 +131,7 @@ public final class MessageTransformer {
                 break;
             }
         }
-        for (String term : terms(profile.maskTerms)) {
+        for (String term : terms(profile.maskTerms, profile.maskRequestTerms)) {
             result = result.replace(term, mask);
         }
         for (Rule rule : profile.rules) {
@@ -287,7 +289,19 @@ public final class MessageTransformer {
         return false;
     }
 
-    private static List<String> terms(List<String> raw) {
+    /**
+     * How many texts hidden on one side only can still be read in the other side's text. Short texts are left
+     * out: they appear everywhere by chance.
+     * shortcut: checks the 200 longest texts only, this runs on the UI thread.
+     */
+    public static int stillShown(List<String> omitted, List<String> masked, String otherText) {
+        return (int) terms(omitted, masked).stream().limit(200)
+                .filter(t -> t.length() >= 8 && otherText.contains(t)).count();
+    }
+
+    private static List<String> terms(List<String> both, List<String> oneSide) {
+        List<String> raw = new ArrayList<>(both);
+        raw.addAll(oneSide);
         List<String> result = new ArrayList<>();
         for (String term : raw) {
             String t = term == null ? "" : term.replace("\r", "");

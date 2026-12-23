@@ -23,6 +23,11 @@ public class Profile {
     // Deliberately not in toJson(): they usually hold real tokens, which must not be written to Burp preferences.
     public final List<String> omitTerms = new ArrayList<>();
     public final List<String> maskTerms = new ArrayList<>();
+    // The same, for one side only; omitTerms and maskTerms apply to both.
+    public final List<String> omitRequestTerms = new ArrayList<>();
+    public final List<String> omitResponseTerms = new ArrayList<>();
+    public final List<String> maskRequestTerms = new ArrayList<>();
+    public final List<String> maskResponseTerms = new ArrayList<>();
 
     public Profile() {
         rules.addAll(presets());

@@ -195,13 +195,35 @@ public class MessageTransformerTest extends TestCase {
         assertEquals("https://[REDACTED]:8443", MessageTransformer.transformTarget("https://internal.corp:8443", profile));
     }
 
+    public void testOneSidedTermsLeaveTheOtherSideAlone() {
+        Profile profile = Profile.defaults();
+        profile.omitRequestTerms.add("token-in-request");
+        profile.maskResponseTerms.add("token-in-response");
+        profile.maskRequestTerms.add("internal.corp");
+        String message = "first\nA: token-in-request|\nB: token-in-response|";
+
+        String request = MessageTransformer.transform(message, profile, Side.REQUEST, List.of()).text();
+        String response = MessageTransformer.transform(message, profile, Side.RESPONSE, List.of()).text();
+
+        assertEquals("first\nA: [...]|\nB: token-in-response|", request);
+        assertEquals("first\nA: token-in-request|\nB: [REDACTED]|", response);
+        assertEquals("https://[REDACTED]", MessageTransformer.transformTarget("https://internal.corp", profile));
+        assertEquals(1, MessageTransformer.stillShown(profile.omitRequestTerms, profile.maskRequestTerms, response));
+        assertEquals(0, MessageTransformer.stillShown(List.of("first"), List.of(), response));
+    }
+
     public void testFreeTextTermsAreNeverPersisted() {
         Profile profile = Profile.defaults();
+        profile.omitRequestTerms.add("one-sided-secret");
+        profile.omitResponseTerms.add("one-sided-secret");
+        profile.maskRequestTerms.add("one-sided-secret");
+        profile.maskResponseTerms.add("one-sided-secret");
         profile.maskTerms.add("secret-token");
         profile.omitTerms.add("X-Trace");
         String json = profile.toJson().toString();
         assertFalse(json.contains("secret-token"));
         assertFalse(json.contains("X-Trace"));
+        assertFalse(json.contains("one-sided-secret"));
         assertTrue(Profile.fromJson(json).maskTerms.isEmpty());
     }
 }

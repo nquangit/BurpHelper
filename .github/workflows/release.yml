@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag such as v1.3 (git tag v1.3 && git push origin v1.3): builds, tests and publishes
-# a GitHub release with the Burp-loadable JAR, versioned from the tag.
+# Push a vMAJOR.MINOR.PATCH tag on main: builds, tests and publishes a GitHub release with the
+# Burp-loadable JAR, versioned from the tag. The notes list the pull requests merged since the last
+# release and their authors, so a change pushed straight to main is missing from them.
 on:
   push:
     tags: ['v*']
@@ -21,6 +22,13 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Validate tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a vMAJOR.MINOR.PATCH tag; got '$GITHUB_REF_NAME'."
+            exit 1
+          fi
+
       - name: Set version from tag
         run: mvn -B -ntp versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
 
@@ -33,5 +41,6 @@ jobs:
         run: |
           # One stable asset name for every release; the version is in the tag and the title.
           cp target/*-jar-with-dependencies.jar BurpHelper.jar
-          gh release create "$GITHUB_REF_NAME" BurpHelper.jar \
+          sha256sum BurpHelper.jar > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" BurpHelper.jar SHA256SUMS.txt \
             --title "BurpHelper $GITHUB_REF_NAME" --generate-notes --verify-tag

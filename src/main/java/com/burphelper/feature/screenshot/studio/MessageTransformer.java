@@ -18,8 +18,9 @@ public final class MessageTransformer {
     private MessageTransformer() {
     }
 
-    /** omittedTerms / maskedTerms: occurrences of the typed texts removed / replaced. */
-    public record Result(String text, int[] matchCounts, List<String> errors, int omittedTerms, int maskedTerms) {
+    /** omittedTerms / removedTerms / maskedTerms: occurrences of the typed texts cut / cut unmarked / replaced. */
+    public record Result(String text, int[] matchCounts, List<String> errors, int omittedTerms, int removedTerms,
+                         int maskedTerms) {
     }
 
     public static Result transform(String text, Profile p, Side side, List<int[]> removedLineRanges) {
@@ -36,7 +37,12 @@ public final class MessageTransformer {
                 side == Side.REQUEST ? profile.omitRequestTerms : profile.omitResponseTerms);
         List<String> maskTerms = terms(profile.maskTerms,
                 side == Side.REQUEST ? profile.maskRequestTerms : profile.maskResponseTerms);
+        List<String> removeTerms = terms(profile.removeTerms,
+                side == Side.REQUEST ? profile.removeRequestTerms : profile.removeResponseTerms);
+        // The "}," of a pasted JSON block would be cut from the whole message, with nothing to show it.
+        removeTerms.removeIf(t -> t.chars().noneMatch(c -> c > 0x7f || Character.isLetterOrDigit(c)));
         int omitted = 0;
+        int removed = 0;
         int masked = 0;
 
         for (int i = 0; i < lines.size();) {
@@ -82,6 +88,20 @@ public final class MessageTransformer {
             }
             omitted += cut.count;
             String value = cut.text;
+            int removedHere = 0;
+            for (String term : removeTerms) {
+                int n = occurrences(value, term);
+                if (n > 0) {
+                    value = value.replace(term, "");
+                    removedHere += n;
+                }
+            }
+            removed += removedHere;
+            // A line left empty goes too: among the headers it would read as the end of the headers.
+            if (removedHere > 0 && line.number > 1 && value.isBlank()) {
+                i++;
+                continue;
+            }
             String headerName = header ? headerName(value) : null;
             for (int ruleIndex = 0; ruleIndex < profile.rules.size(); ruleIndex++) {
                 Rule rule = profile.rules.get(ruleIndex);
@@ -115,7 +135,8 @@ public final class MessageTransformer {
             i++;
         }
 
-        return new Result(join(truncateBody(output, profile.maxBodyLines)), counts, List.copyOf(errors), omitted, masked);
+        return new Result(join(truncateBody(output, profile.maxBodyLines)), counts, List.copyOf(errors), omitted,
+                removed, masked);
     }
 
     public static String transformTarget(String target, Profile p) {

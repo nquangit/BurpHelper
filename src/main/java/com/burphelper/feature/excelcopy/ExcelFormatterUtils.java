@@ -6,147 +6,145 @@ import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.params.HttpParameterType;
 import burp.api.montoya.http.message.params.ParsedHttpParameter;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONParserConfiguration;
 
 import java.awt.Toolkit;
-import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.SystemFlavorMap;
+import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public final class ExcelFormatterUtils {
     private static final int MAX_EXCEL_CELL_LENGTH = 29000;
-    private static final String EXCEL_SEPARATOR = "\t";
     private static final String REDACTED_TEXT = "REDACTED";
     private static final String BINARY_DATA_TEXT = "[BINARY DATA]";
     private static final double BINARY_THRESHOLD = 0.1;
+    private static final DataFlavor XML_SPREADSHEET = xmlSpreadsheetFlavor();
 
     private ExcelFormatterUtils() {
     }
 
-    public static String formatRequestResponseForExcel(HttpRequestResponse requestResponse) {
-        return formatRequestResponse(requestResponse, true);
+    /** One row of cells per message. */
+    public static List<List<String>> rows(List<HttpRequestResponse> requestResponses, boolean includeBody) {
+        return requestResponses.stream().map(message -> formatRequestResponse(message, includeBody)).toList();
     }
 
-    public static String formatRequestResponseForExcel(List<HttpRequestResponse> requestResponses) {
-        if (requestResponses == null || requestResponses.isEmpty()) {
-            return "";
-        }
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < requestResponses.size(); i++) {
-            if (i > 0) {
-                result.append("\n");
+    public static void copyToClipboard(List<List<String>> rows) {
+        String text = toText(rows);
+        Transferable contents = textIsMangled(rows) ? new SpreadsheetSelection(text, toXml(rows)) : new StringSelection(text);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(contents, null);
+    }
+
+    /**
+     * Excel renders pasted text that holds HTML tags as a web page, and reads =, +, -, @ and digits at the start of a
+     * cell as a formula or number (true/false as a boolean). The XML format avoids both but resets the look of the target cells, so it is only
+     * offered for such rows.
+     */
+    static boolean textIsMangled(List<List<String>> rows) {
+        return rows.stream().flatMap(List::stream).map(ExcelFormatterUtils::cell)
+                .anyMatch(cell -> cell.contains("<") || cell.matches("(?is)[=+\\-@.\\d].*|true|false"));
+    }
+
+    /** Tab-separated text, for every program that does not take the XML format. */
+    static String toText(List<List<String>> rows) {
+        return rows.stream()
+                .map(row -> row.stream().map(ExcelFormatterUtils::textCell).collect(Collectors.joining("\t")))
+                .collect(Collectors.joining("\n"));
+    }
+
+    private static String textCell(String data) {
+        String cell = cell(data);
+        // The space keeps a captured body from running as a formula.
+        String guard = cell.matches("(?s)[=+\\-@].*") ? " " : "";
+        return "\"" + guard + cell.replace("\"", "\"\"") + "\"";
+    }
+
+    /** Excel's "XML Spreadsheet" clipboard format: every cell is typed as text, so nothing is interpreted. */
+    static String toXml(List<List<String>> rows) {
+        StringBuilder xml = new StringBuilder("<?xml version=\"1.0\"?>"
+                + "<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\""
+                + " xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">"
+                + "<Worksheet ss:Name=\"PCopy\"><Table>");
+        for (List<String> row : rows) {
+            xml.append("<Row>");
+            for (String data : row) {
+                xml.append("<Cell><Data ss:Type=\"String\">")
+                        .append(cell(data).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                                .replace("\n", "&#10;").replace("\t", "&#9;"))
+                        .append("</Data></Cell>");
             }
-            result.append(formatRequestResponse(requestResponses.get(i), true));
+            xml.append("</Row>");
         }
-        return result.toString();
+        return xml.append("</Table></Worksheet></Workbook>").toString();
     }
 
-    public static String formatRequestResponseForExcelNoBody(HttpRequestResponse requestResponse) {
-        return formatRequestResponse(requestResponse, false);
-    }
-
-    public static String formatRequestResponseForExcelNoBody(List<HttpRequestResponse> requestResponses) {
-        if (requestResponses == null || requestResponses.isEmpty()) {
-            return "";
-        }
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < requestResponses.size(); i++) {
-            if (i > 0) {
-                result.append("\n");
-            }
-            result.append(formatRequestResponse(requestResponses.get(i), false));
-        }
-        return result.toString();
-    }
-
-    public static void copyToClipboard(String data) {
-        if (data == null) {
-            return;
-        }
-        StringSelection stringSelection = new StringSelection(data);
-        Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
-        clipboard.setContents(stringSelection, null);
-    }
-
-    public static boolean isBinaryContent(byte[] data) {
-        if (data == null || data.length == 0) {
-            return false;
-        }
-
-        int nonPrintableCount = 0;
-        int checkLength = Math.min(data.length, 8192);
-        for (int i = 0; i < checkLength; i++) {
-            byte b = data[i];
-            if (b == 0 || (b < 32 && b != 9 && b != 10 && b != 13) || b == 127) {
-                nonPrintableCount++;
-            }
-        }
-
-        double ratio = (double) nonPrintableCount / checkLength;
-        return ratio > BINARY_THRESHOLD;
-    }
-
-    public static boolean isBinaryContent(String data) {
-        if (data == null || data.isEmpty()) {
-            return false;
-        }
-        return isBinaryContent(data.getBytes(StandardCharsets.UTF_8));
-    }
-
-    public static String excelFormat(String data) {
-        if (data == null) {
-            return "";
-        }
+    /** The text as it must show in the cell: within Excel's size limit, LF line ends, no control characters. */
+    static String cell(String data) {
         data = data.stripLeading();
         if (data.length() > MAX_EXCEL_CELL_LENGTH) {
             data = data.substring(0, MAX_EXCEL_CELL_LENGTH);
         }
-
-        StringBuilder formattedData = new StringBuilder();
-        for (char c : data.toCharArray()) {
-            switch (c) {
-                case '\t':
-                    formattedData.append("\\t");
-                    break;
-                case '\n':
-                case '\r':
-                    formattedData.append(c);
-                    break;
-                case '"':
-                    formattedData.append("\"\"");
-                    break;
-                case '<':
-                    formattedData.append("<");
-                    break;
-                case '>':
-                    formattedData.append(">");
-                    break;
-                case '&':
-                    formattedData.append("&");
-                    break;
-                case '\'':
-                    formattedData.append("&#39;");
-                    break;
-                default:
-                    if (c >= 32 && c != 127) {
-                        formattedData.append(c);
-                    }
-                    break;
-            }
-        }
-        return "\"" + formattedData.toString() + "\"";
+        return data.replace("\r\n", "\n").replace('\r', '\n')
+                .replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F\\uFFFE\\uFFFF]", "");
     }
 
-    private static String sanitizeMultipartBody(String bodyString, String boundary) {
+    private static DataFlavor xmlSpreadsheetFlavor() {
+        DataFlavor flavor = new DataFlavor("application/x-xml-spreadsheet;class=java.io.InputStream", "XML Spreadsheet");
+        ((SystemFlavorMap) SystemFlavorMap.getDefaultFlavorMap()).addUnencodedNativeForFlavor(flavor, "XML Spreadsheet");
+        return flavor;
+    }
+
+    private record SpreadsheetSelection(String text, String xml) implements Transferable {
+        @Override
+        public DataFlavor[] getTransferDataFlavors() {
+            return new DataFlavor[]{XML_SPREADSHEET, DataFlavor.stringFlavor};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(DataFlavor flavor) {
+            return XML_SPREADSHEET.equals(flavor) || DataFlavor.stringFlavor.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException, IOException {
+            if (XML_SPREADSHEET.equals(flavor)) {
+                return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+            }
+            if (DataFlavor.stringFlavor.equals(flavor)) {
+                return text;
+            }
+            throw new UnsupportedFlavorException(flavor);
+        }
+    }
+
+    /** Many control characters or bytes that are not UTF-8 (decoded as U+FFFD); text in any language is not binary. */
+    static boolean isBinaryContent(String data) {
+        String sample = data.substring(0, Math.min(data.length(), 8192));
+        long nonText = sample.chars()
+                .filter(c -> c == 0xFFFD || c == 127 || (c < 32 && c != '\t' && c != '\n' && c != '\r'))
+                .count();
+        return nonText > sample.length() * BINARY_THRESHOLD;
+    }
+
+    static String sanitizeMultipartBody(String bodyString, String boundary) {
         if (bodyString == null || boundary == null || boundary.isEmpty()) {
             return bodyString;
         }
 
         String delimiter = "--" + boundary;
-        String[] parts = bodyString.split(delimiter);
+        String[] parts = bodyString.split(Pattern.quote(delimiter));
         StringBuilder result = new StringBuilder();
 
         for (int i = 0; i < parts.length; i++) {
@@ -193,25 +191,24 @@ public final class ExcelFormatterUtils {
         return result.toString();
     }
 
-    private static String extractBoundary(String contentType) {
+    static String extractBoundary(String contentType) {
         if (contentType == null) {
             return null;
         }
 
         String boundaryPrefix = "boundary=";
-        int boundaryIndex = contentType.indexOf(boundaryPrefix);
+        int boundaryIndex = contentType.toLowerCase().indexOf(boundaryPrefix);
         if (boundaryIndex == -1) {
             return null;
         }
 
         String boundary = contentType.substring(boundaryIndex + boundaryPrefix.length());
-        if (boundary.startsWith("\"") && boundary.endsWith("\"")) {
-            boundary = boundary.substring(1, boundary.length() - 1);
+        int end = boundary.startsWith("\"") ? boundary.indexOf('"', 1) : boundary.indexOf(';');
+        if (end != -1) {
+            boundary = boundary.substring(0, end);
         }
-
-        int semicolonIndex = boundary.indexOf(';');
-        if (semicolonIndex != -1) {
-            boundary = boundary.substring(0, semicolonIndex);
+        if (boundary.startsWith("\"")) {
+            boundary = boundary.substring(1);
         }
 
         return boundary.trim();
@@ -231,77 +228,89 @@ public final class ExcelFormatterUtils {
             }
         }
 
-        if (isBinaryContent(bodyBytes)) {
+        if (isBinaryContent(bodyString)) {
             return BINARY_DATA_TEXT;
         }
 
         return prettyPrintJson(bodyString);
     }
 
-    private static String prettyPrintJson(String jsonString) {
-        if (jsonString == null || jsonString.trim().isEmpty()) {
-            return "";
-        }
+    /** Indents valid JSON by changing whitespace only: org.json would reorder keys and rewrite numbers and escapes. */
+    static String prettyPrintJson(String json) {
+        String trimmed = json.trim();
         try {
-            JSONObject jsonObject = new JSONObject(jsonString);
-            return jsonObject.toString(2);
+            JSONParserConfiguration strict = new JSONParserConfiguration().withStrictMode(true);
+            if (trimmed.startsWith("{")) {
+                new JSONObject(trimmed, strict);
+            } else if (trimmed.startsWith("[")) {
+                new JSONArray(trimmed, strict);
+            } else {
+                return json;
+            }
         } catch (JSONException e) {
-            return jsonString;
+            return json;
         }
+
+        StringBuilder out = new StringBuilder();
+        int depth = 0;
+        boolean inString = false;
+        boolean opened = false;
+        // The cell is cut at that length anyway.
+        for (int i = 0; i < trimmed.length() && out.length() < MAX_EXCEL_CELL_LENGTH; i++) {
+            char c = trimmed.charAt(i);
+            if (inString) {
+                out.append(c);
+                if (c == '\\') {
+                    out.append(trimmed.charAt(++i));
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else if (Character.isWhitespace(c)) {
+                continue;
+            } else if (c == '}' || c == ']') {
+                depth--;
+                if (!opened) {
+                    newLine(out, depth);
+                }
+                opened = false;
+                out.append(c);
+            } else {
+                if (opened) {
+                    newLine(out, depth);
+                }
+                opened = c == '{' || c == '[';
+                out.append(c);
+                if (opened) {
+                    depth++;
+                } else if (c == ',') {
+                    newLine(out, depth);
+                } else if (c == ':') {
+                    out.append(' ');
+                }
+                inString = c == '"';
+            }
+        }
+        return out.toString();
     }
 
-    private static String formatRequestResponse(HttpRequestResponse requestResponse, boolean includeBody) {
-        if (requestResponse == null) {
-            return "";
-        }
+    private static void newLine(StringBuilder out, int depth) {
+        out.append('\n').append("  ".repeat(depth));
+    }
 
-        StringBuilder data = new StringBuilder();
-
-        String method = requestResponse.request().method();
-        data.append(excelFormat(method)).append(EXCEL_SEPARATOR);
-
-        HttpService httpService = requestResponse.httpService();
-        String host = httpService.host() + ":" + httpService.port();
-        data.append(excelFormat(host)).append(EXCEL_SEPARATOR);
-
-        String path = requestResponse.request().path();
-        int questionMarkIndex = path.indexOf('?');
-        if (questionMarkIndex != -1) {
-            path = path.substring(0, questionMarkIndex);
-        }
-        data.append(excelFormat(path)).append(EXCEL_SEPARATOR);
-
-        String fullPath = requestResponse.request().path();
-        String requestSection = formatRequestSection(requestResponse, method, fullPath, includeBody);
-        data.append(excelFormat(requestSection)).append(EXCEL_SEPARATOR);
-
-        String responseSection = formatResponseSection(requestResponse, includeBody);
-        data.append(excelFormat(responseSection)).append(EXCEL_SEPARATOR);
-
-        String requestBody;
-        if (!includeBody) {
-            requestBody = REDACTED_TEXT;
-        } else {
-            byte[] requestBodyBytes = requestResponse.request().body().getBytes();
-            String requestContentType = requestResponse.request().headerValue("Content-Type");
-            requestBody = processBodyContent(requestBodyBytes, requestContentType);
-        }
-        data.append(excelFormat(requestBody)).append(EXCEL_SEPARATOR);
-
-        String responseBody;
-        if (!includeBody) {
-            responseBody = REDACTED_TEXT;
-        } else {
-            byte[] responseBodyBytes = requestResponse.response().body().getBytes();
-            String responseContentType = requestResponse.response().headerValue("Content-Type");
-            responseBody = processBodyContent(responseBodyBytes, responseContentType);
-        }
-        data.append(excelFormat(responseBody)).append(EXCEL_SEPARATOR);
-
-        String rawSummary = buildRawSummary(requestResponse);
-        data.append(excelFormat(rawSummary));
-
-        return data.toString();
+    private static List<String> formatRequestResponse(HttpRequestResponse requestResponse, boolean includeBody) {
+        HttpRequest request = requestResponse.request();
+        HttpResponse response = requestResponse.response();
+        HttpService service = requestResponse.httpService();
+        return List.of(
+                request.method(),
+                service == null ? "" : service.host() + ":" + service.port(),
+                request.path().split("\\?", 2)[0],
+                formatRequestSection(requestResponse, request.method(), request.path(), includeBody),
+                response == null ? "" : formatResponseSection(requestResponse, includeBody),
+                includeBody ? processBodyContent(request.body().getBytes(), request.headerValue("Content-Type")) : REDACTED_TEXT,
+                response == null ? "" : includeBody
+                        ? processBodyContent(response.body().getBytes(), response.headerValue("Content-Type")) : REDACTED_TEXT,
+                buildRawSummary(requestResponse));
     }
 
     private static String formatRequestSection(HttpRequestResponse requestResponse, String method, String path, boolean includeBody) {
@@ -342,6 +351,7 @@ public final class ExcelFormatterUtils {
 
     private static String buildRawSummary(HttpRequestResponse requestResponse) {
         StringBuilder summary = new StringBuilder();
+        HttpResponse response = requestResponse.response();
 
         summary.append("______ REQUEST ______\n");
 
@@ -360,10 +370,10 @@ public final class ExcelFormatterUtils {
         summary.append("\n______ RESPONSE ______\n");
 
         summary.append("HEADERS\n");
-        appendHeaderNames(summary, requestResponse.response().headers());
+        appendHeaderNames(summary, response == null ? List.of() : response.headers());
 
         summary.append("COOKIES\n");
-        appendCookieNames(summary, requestResponse.response().cookies());
+        appendCookieNames(summary, response == null ? List.of() : response.cookies());
 
         summary.append("\n______ RAW ______\n");
 

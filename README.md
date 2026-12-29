@@ -42,7 +42,8 @@ Context menu **Screenshot (Legacy)**: **Normal**, **Full**, and in the Proxy too
 ### 2. PCopy (Excel Copy)
 *   Right-click one or more requests (HTTP history, other tables, or a message editor) → **PCopy** → **PCopy has body** / **PCopy no body**.
 *   Each request becomes one tab-separated row (path, request, response, request body, response body, …) ready to paste into Excel. Multiple selected requests produce multiple rows.
-*   Binary bodies are replaced with `[BINARY DATA]` (multipart structure is kept), cells are cut at Excel's size limit, and "no body" writes `REDACTED` in place of bodies.
+*   Binary bodies are replaced with `[BINARY DATA]` (multipart structure is kept), cells are cut at 29,000 characters (Excel's limit is 32,767), and "no body" writes `REDACTED` in place of bodies.
+*   Cells show the message as it is, HTML included. When a cell holds `<` or starts like a formula or number, Excel gets typed text cells, which replace the formatting of the cells you paste into; to keep a template's look, paste into an empty sheet first, then copy from there and paste values only.
 
 ### 3. Copy / Paste Authentication
 *   Configure in the **BurpHelper** suite tab → **Copy Authentication**:

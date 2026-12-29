@@ -33,8 +33,7 @@ public class ExcelCopyMenuActionHandler {
             api.logging().logToOutput("PCopy: No RequestResponse selected.");
             return;
         }
-        String data = ExcelFormatterUtils.formatRequestResponseForExcel(requestResponses);
-        ExcelFormatterUtils.copyToClipboard(data);
+        ExcelFormatterUtils.copyToClipboard(ExcelFormatterUtils.rows(requestResponses, true));
         api.logging().logToOutput("PCopy: Copied " + requestResponses.size() + " row(s) to clipboard.");
     }
 
@@ -43,8 +42,7 @@ public class ExcelCopyMenuActionHandler {
             api.logging().logToOutput("PCopy: No RequestResponse selected.");
             return;
         }
-        String data = ExcelFormatterUtils.formatRequestResponseForExcelNoBody(requestResponses);
-        ExcelFormatterUtils.copyToClipboard(data);
+        ExcelFormatterUtils.copyToClipboard(ExcelFormatterUtils.rows(requestResponses, false));
         api.logging().logToOutput("PCopy: Copied " + requestResponses.size() + " row(s) to clipboard (no body).");
     }
 }
